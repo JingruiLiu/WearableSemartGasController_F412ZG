@@ -1,0 +1,12 @@
+../STC_DEVICE/Src/sht4x_i2c.c:53:6:sht4x_init	16	static
+../STC_DEVICE/Src/sht4x_i2c.c:57:9:sht4x_measure_high_precision_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:79:9:sht4x_measure_medium_precision_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:101:9:sht4x_measure_lowest_precision_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:124:1:sht4x_activate_highest_heater_power_long_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:147:1:sht4x_activate_highest_heater_power_short_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:170:1:sht4x_activate_medium_heater_power_long_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:193:1:sht4x_activate_medium_heater_power_short_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:216:1:sht4x_activate_lowest_heater_power_long_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:239:1:sht4x_activate_lowest_heater_power_short_ticks	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:261:9:sht4x_serial_number	40	static
+../STC_DEVICE/Src/sht4x_i2c.c:281:9:sht4x_soft_reset	32	static

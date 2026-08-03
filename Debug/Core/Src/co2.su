@@ -1,0 +1,6 @@
+../Core/Src/co2.c:25:13:report_if_abnormal	56	static
+../Core/Src/co2.c:33:20:CO2_SensorName	16	static
+../Core/Src/co2.c:48:6:EGCO2_init	48	static
+../Core/Src/co2.c:115:7:Get_CO2	80	static
+../Core/Src/co2.c:190:6:HumiTemp_Init	16	static
+../Core/Src/co2.c:208:6:Get_TempHumi	24	static

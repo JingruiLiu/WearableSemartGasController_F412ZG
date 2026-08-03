@@ -1,0 +1,3 @@
+../SENSIRION_DEVICE/Src/stc31xx_I2cCustomReadWrite.c:40:5:I2c_CustomInit	1
+../SENSIRION_DEVICE/Src/stc31xx_I2cCustomReadWrite.c:51:5:STC3100_Write	5
+../SENSIRION_DEVICE/Src/stc31xx_I2cCustomReadWrite.c:93:5:STC3100_Read	4

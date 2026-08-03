@@ -1,0 +1,2 @@
+../USB_DEVICE/App/usb_device.c:50:6:USB_Status_Init	48	static
+../USB_DEVICE/App/usb_device.c:83:6:MX_USB_DEVICE_Init	8	static

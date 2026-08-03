@@ -1,0 +1,57 @@
+# .clang-format — house style for your own C source.
+# Goal: consistent, readable, review-friendly formatting. Nothing here changes
+# behavior; it only changes layout. Run it ONCE across your tree in a dedicated
+# "reformat" commit so it doesn't pollate real diffs, then keep it enforced.
+#
+# Apply to your code only — NOT to Drivers/ (HAL) or CubeMX-generated files.
+# Usage:  clang-format -i src/app/*.c src/drivers/*.c include/*.h
+# Check:  clang-format --dry-run --Werror <files>
+---
+Language: Cpp                     # clang-format's C support lives under "Cpp"
+BasedOnStyle: LLVM
+
+# --- Indentation -----------------------------------------------------------
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never                     # spaces only — avoids MISRA/portability noise
+ContinuationIndentWidth: 4
+IndentCaseLabels: true
+
+# --- Line length -----------------------------------------------------------
+ColumnLimit: 100
+ReflowComments: true
+
+# --- Braces ----------------------------------------------------------------
+# Attach style (K&R). Braces are REQUIRED on every control statement; see the
+# InsertBraces option below, which adds them automatically even for one-liners.
+BreakBeforeBraces: Attach
+InsertBraces: true                # requires clang-format >= 15
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+
+# --- Pointers & alignment --------------------------------------------------
+PointerAlignment: Right           # int *p;  (pointer binds to the name)
+DerivePointerAlignment: false
+AlignConsecutiveMacros: AcrossComments
+AlignConsecutiveAssignments: false
+AlignTrailingComments: true
+AlignAfterOpenBracket: Align
+
+# --- Spacing ---------------------------------------------------------------
+SpaceBeforeParens: ControlStatements
+SpacesInParentheses: false
+SpacesInSquareBrackets: false
+SpaceAfterCStyleCast: true
+
+# --- Includes --------------------------------------------------------------
+SortIncludes: false               # ordering headers can hide include-order bugs
+IncludeBlocks: Preserve
+
+# --- Misc ------------------------------------------------------------------
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+BinPackArguments: false
+BinPackParameters: false
