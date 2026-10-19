@@ -1,0 +1,205 @@
+/* Colour tokens. Widgets must use these variables (never raw colours) so both themes work. */
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --border: #d9dce1;
+  --text: #1c2026;
+  --muted: #646b75;
+  --accent: #1f6feb;
+  --ok: #1a7f37;
+  --warn: #b26b00;
+  --err: #cf222e;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* Dark: used when the OS is dark and no theme was chosen, or when dark was chosen. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0f1216;
+    --panel: #171b21;
+    --border: #2a3039;
+    --text: #e3e6ea;
+    --muted: #8b939e;
+    --accent: #4c9aff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --err: #f85149;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1216;
+  --panel: #171b21;
+  --border: #2a3039;
+  --text: #e3e6ea;
+  --muted: #8b939e;
+  --accent: #4c9aff;
+  --ok: #3fb950;
+  --warn: #d29922;
+  --err: #f85149;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.4 var(--font);
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; font-size: 16px; letter-spacing: 0.2px; }
+.brand span { color: var(--accent); }
+.device { color: var(--muted); }
+.spacer { flex: 1; }
+
+.link { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.link .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
+.link[data-state="open"] .dot { background: var(--ok); }
+.link[data-state="closed"] .dot { background: var(--err); }
+
+.icon-btn {
+  width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.icon-btn:hover { border-color: var(--accent); }
+.icon-btn svg { width: 16px; height: 16px; }
+
+/* ---- layout: links on the left, values + terminal on the right; stacked on narrow screens */
+.dashboard {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  grid-template-rows: minmax(120px, auto) minmax(0, 1fr);
+  grid-template-areas: "links values" "links term";
+  gap: 12px;
+  padding: 12px;
+}
+
+.links-panel { grid-area: links; overflow: auto; }
+.values-panel { grid-area: values; overflow: auto; max-height: 40vh; }
+.term-panel { grid-area: term; display: flex; flex-direction: column; min-height: 0; padding: 0; }
+
+.panel {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.panel h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; text-transform: uppercase;
+            letter-spacing: 0.5px; color: var(--muted); }
+.panel h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.hint { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* ---- form controls */
+select, input[type="text"], input:not([type]), .btn {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-width: 0;
+}
+select:focus, input:focus, .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.btn { cursor: pointer; background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.btn.ghost { background: transparent; color: var(--text); border-color: var(--border); font-weight: 400; }
+.btn.danger { background: transparent; color: var(--err); border-color: var(--err); }
+.btn:disabled { opacity: 0.5; cursor: default; }
+label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
+
+/* ---- links panel */
+.link-card { border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 10px; }
+.link-card header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.link-card .name { font-weight: 600; flex: 1; }
+.badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid currentColor; }
+.badge.on { color: var(--ok); }
+.badge.off { color: var(--muted); }
+.link-card .sub { color: var(--muted); font-size: 12px; margin-bottom: 8px; word-break: break-all; }
+.stats { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 12px; margin: 0; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; text-align: right; font-family: var(--mono); }
+.stats dd.bad { color: var(--err); }
+.link-card .btn { margin-top: 8px; width: 100%; }
+.serial-form { border-top: 1px solid var(--border); padding-top: 10px; }
+.serial-form .row { display: flex; gap: 6px; margin-bottom: 6px; }
+.serial-form select, .serial-form input { flex: 1; }
+
+/* ---- values table */
+table.values { width: 100%; border-collapse: collapse; font-size: 13px; }
+.values th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px;
+             border-bottom: 1px solid var(--border); padding: 4px 8px; }
+.values td { padding: 3px 8px; border-bottom: 1px solid var(--border); }
+.values .num { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.values tr.stale td { color: var(--muted); }
+.values .src { color: var(--muted); font-size: 12px; }
+.empty-note { color: var(--muted); margin: 8px 0 0; }
+
+/* ---- terminal */
+.term-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 12px;
+                border-bottom: 1px solid var(--border); }
+.term-toolbar h2 { margin: 0; }
+.term {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 12px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.term .ln { display: flex; gap: 10px; }
+.term .ts, .term .seq, .term .src { color: var(--muted); flex: none; }
+.term .src { min-width: 7ch; }
+.term .seq { min-width: 5ch; text-align: right; }
+.term .dir { flex: none; width: 1.5ch; color: var(--muted); }
+.term .ln.tx .dir, .term .ln.tx .txt { color: var(--accent); }
+.term .ln.sys .txt { font-style: italic; color: var(--muted); }
+.term .ln.ok .txt { color: var(--ok); }
+.term .ln.warn .txt { color: var(--warn); }
+.term .ln.err .txt { color: var(--err); }
+.term.hide-T .k-T, .term.hide-hb .k-hb { display: none; }
+.term-input { display: flex; gap: 6px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.term-input input:not([type]) { flex: 1; font-family: var(--mono); }
+
+.statusbar {
+  display: flex;
+  gap: 24px;
+  padding: 4px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+
+/* ---- narrow screens: stack the panels (last in the file so it wins over the rules above) */
+@media (max-width: 760px) {
+  /* The page scrolls as a whole instead of squeezing every panel into one screen height. */
+  html, body { height: auto; }
+  .dashboard { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 70vh;
+               grid-template-areas: "links" "values" "term"; }
+  .links-panel { overflow: visible; }
+  .topbar { flex-wrap: wrap; gap: 8px 12px; }
+  .topbar .device { order: 5; flex-basis: 100%; }
+  .term-input { flex-wrap: wrap; }
+  .term-input input:not([type]) { flex-basis: 100%; order: -1; }
+}

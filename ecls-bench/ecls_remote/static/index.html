@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ECLS-Remote</title>
+  <script>
+    // Apply the saved theme before the page paints, so there is no light/dark flash.
+    try { const t = localStorage.getItem("ecls-remote.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">ECLS-<span>Remote</span></div>
+    <div class="device" id="device">No device</div>
+    <div class="spacer"></div>
+    <div class="link" id="link" data-state="connecting" title="Connection to the ECLS-Remote server">
+      <span class="dot"></span><span class="label">Connecting…</span>
+    </div>
+    <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch theme" title="Switch theme"></button>
+  </header>
+
+  <main class="dashboard">
+    <section class="panel links-panel">
+      <h2>Links</h2>
+      <div id="links"></div>
+      <form class="serial-form" id="serial-form">
+        <h3>USB serial</h3>
+        <div class="row">
+          <input id="serial-port" list="serial-ports" autocomplete="off" spellcheck="false"
+                 placeholder="Pick or type a port" aria-label="Serial port">
+          <datalist id="serial-ports"></datalist>
+          <button type="button" class="icon-btn" id="serial-refresh" title="Rescan ports" aria-label="Rescan ports">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>
+          </button>
+        </div>
+        <div class="row">
+          <select id="serial-baud" aria-label="Baud rate">
+            <option>9600</option><option>57600</option><option selected>115200</option>
+            <option>230400</option><option>460800</option><option>921600</option>
+          </select>
+          <button type="submit" class="btn" id="serial-open">Connect</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel values-panel">
+      <h2>Values <span class="hint" id="values-hint"></span></h2>
+      <table class="values">
+        <thead><tr><th>Channel</th><th class="num">Value</th><th>Source</th></tr></thead>
+        <tbody id="values"></tbody>
+      </table>
+      <p class="empty-note" id="values-empty">No values yet. They appear as soon as a device sends telemetry or printf text with "Label: number".</p>
+    </section>
+
+    <section class="panel term-panel">
+      <div class="term-toolbar">
+        <h2>Terminal</h2>
+        <select id="term-filter-sid" aria-label="Show lines from"><option value="">All links</option></select>
+        <label><input type="checkbox" id="show-T" checked> telemetry</label>
+        <label><input type="checkbox" id="show-hb"> heartbeat</label>
+        <label><input type="checkbox" id="autoscroll" checked> auto-scroll</label>
+        <div class="spacer"></div>
+        <button type="button" class="btn ghost" id="term-clear">Clear</button>
+      </div>
+      <div class="term hide-hb" id="term" tabindex="0" aria-label="Terminal output"></div>
+      <form class="term-input" id="term-form">
+        <select id="send-sid" aria-label="Send to"></select>
+        <input id="send-text" autocomplete="off" spellcheck="false" placeholder="Command, e.g. SET,FLOW,4500 or GET">
+        <label title="Send exactly as typed, without seq and CRC (for firmware without framing)"><input type="checkbox" id="send-raw"> raw</label>
+        <button type="submit" class="btn" id="send-btn">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="server-info">server: –</span>
+    <span id="tcp-info"></span>
+  </footer>
+</body>
+</html>

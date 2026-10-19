@@ -1,0 +1,78 @@
+"""HTTP + WebSocket server.
+
+The browser loads static files (index.html, css, js) over plain HTTP, then opens one
+WebSocket to /ws. Everything live (terminal lines, values, link stats, commands) travels
+over that WebSocket as small JSON messages of the form {"type": "...", ...}; hub.py has
+the list.
+"""
+
+import json
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from .hub import Hub
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+HUB = web.AppKey("hub", Hub)
+
+
+async def ws_handler(request: web.Request) -> web.WebSocketResponse:
+    hub = request.app[HUB]
+    # heartbeat: aiohttp pings every 10 s and closes the socket if the tab stops answering.
+    ws = web.WebSocketResponse(heartbeat=10.0)
+    await ws.prepare(request)
+    await hub.add_client(ws)
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.TEXT:
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue            # malformed message from the page; ignore it
+                if isinstance(data, dict):
+                    await hub.handle(ws, data)
+            elif msg.type == WSMsgType.ERROR:
+                break
+    finally:
+        hub.remove_client(ws)
+    return ws
+
+
+async def index(request: web.Request) -> web.FileResponse:
+    return web.FileResponse(STATIC_DIR / "index.html")
+
+
+async def on_startup(app: web.Application) -> None:
+    await app[HUB].start()
+
+
+async def on_shutdown(app: web.Application) -> None:
+    # Close open tabs' sockets so the server exits promptly on Ctrl+C.
+    for ws in list(app[HUB].clients):
+        await ws.close()
+
+
+async def on_cleanup(app: web.Application) -> None:
+    await app[HUB].stop()
+
+
+@web.middleware
+async def no_cache(request: web.Request, handler):
+    # During development, always serve the newest JS/CSS instead of a cached copy.
+    resp = await handler(request)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def make_app(tcp_port: int | None = 3333) -> web.Application:
+    app = web.Application(middlewares=[no_cache])
+    app[HUB] = Hub(tcp_port)
+    app.router.add_get("/", index)
+    app.router.add_get("/ws", ws_handler)
+    app.router.add_static("/static/", STATIC_DIR)
+    app.on_startup.append(on_startup)
+    app.on_shutdown.append(on_shutdown)
+    app.on_cleanup.append(on_cleanup)
+    return app
