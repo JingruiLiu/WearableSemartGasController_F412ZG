@@ -194,11 +194,11 @@ class Session:
         self._term("rx", "T", line.text, line)
 
     def _text(self, text: str, kind: str, line=None):
-        values, is_error = compat.parse_text(text)
+        values, level = compat.parse_text(text)
         t = self._sample_time(line) if values else 0
         for cid, label, value in values:
             self._value(cid, label, value, "compat", t)
-        self._term("rx", kind, text, line, level="err" if is_error else "")
+        self._term("rx", kind, text, line, level=level)
 
     def _value(self, cid: str, label: str, value: float, source: str, t: int):
         if cid not in self.channels:

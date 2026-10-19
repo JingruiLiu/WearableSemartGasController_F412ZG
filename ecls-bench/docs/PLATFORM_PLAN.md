@@ -47,8 +47,10 @@ may carry one optional display hint (gauge, tile, hidden, slider, number). Compa
 - Receives commands already: Uart_RxAgain(&huart3) + IDLE interrupt (code in user_gen.c, not seen).
 
 ## Open questions: resolved 2026-10-19
-1. Missing user_gen.c/.h, control.h, gas.h, blowers.h: deferred, not blocking. Needed for M5
-   only if ECLS-Remote should send commands to the lab firmware's existing parser.
+1. Missing lab files: resolved 2026-10-19, full source pulled from origin/master. The command
+   parser is in usart.c (not user_gen.c, which is LEDs/buttons): `[SetSweep]<f>`, `[SetEGCO2]<f>`,
+   `[PID]<Kp> <Ki> <Kd>`, `[AutoSweep]` over USART3, plain-text replies. ECLS-Remote can send
+   these today in raw mode.
 2. How Synex is fed: dropped. Compat adapter reads the printf text lines. The `0x00`+float32
    packet in main.c is a hardcoded 3.14f test and never sent.
 3. Lab firmware unchanged? Near-unchanged: add AT link + framed printf; compat adapter in M1.

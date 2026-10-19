@@ -115,9 +115,8 @@ class Device:
         self.a = args
         self.t0 = time.monotonic()
         self.seq = 0
-        self.have_cmd = False
-        self.last_cmd_seq = None
-        self.last_reply = ""
+        self.replies = {}                # seq -> reply, the last REPLY_CACHE commands
+        self.newest_cmd_seq = None
         self.lab_step = 0
         self.splitter = LineSplitter()
         self.out = []                    # bytes waiting to be written
@@ -202,11 +201,18 @@ class Device:
         if not seq_txt.isdigit():
             return self.send("NAK,?,BADSEQ")
         seq = int(seq_txt)
-        if self.have_cmd and seq == self.last_cmd_seq:
-            return self.send(self.last_reply)          # duplicate: answer again, don't re-apply
+        if cmd == "PING":                              # heartbeat: answered, never remembered
+            return self.send(f"ACK,{seq},PONG")
+        if seq in self.replies:                        # duplicate: answer again, don't re-apply
+            return self.send(self.replies[seq])
+        if self.newest_cmd_seq is not None and seq < self.newest_cmd_seq:
+            if self.newest_cmd_seq - seq > 1000:
+                self.replies.clear()                   # the PC app restarted
+            else:
+                return self.send(f"NAK,{seq},STALE")   # could undo a newer command
         if self.bench and cmd == "DESC":
-            self.have_cmd, self.last_cmd_seq, self.last_reply = True, seq, f"ACK,{seq}"
-            self.send(self.last_reply)
+            self.remember(seq, f"ACK,{seq}")
+            self.send(f"ACK,{seq}")
             for r in self.bench.records():
                 self.send(r)             # each one framed, with its own seq (loss applies too)
             return
@@ -214,12 +220,15 @@ class Device:
             err, detail = self.bench.set(cmd[4:])
         else:
             err, detail = self.run_command(cmd)
-        if err:
-            self.last_reply = f"NAK,{seq},{err}"
-        else:
-            self.last_reply = f"ACK,{seq},{detail}" if detail else f"ACK,{seq}"
-        self.have_cmd, self.last_cmd_seq = True, seq
-        self.send(self.last_reply)
+        reply = f"NAK,{seq},{err}" if err else f"ACK,{seq},{detail}" if detail else f"ACK,{seq}"
+        self.remember(seq, reply)
+        self.send(reply)
+
+    def remember(self, seq: int, reply: str):
+        self.replies[seq] = reply
+        while len(self.replies) > 4:                   # REPLY_CACHE, like the firmware
+            del self.replies[next(iter(self.replies))]
+        self.newest_cmd_seq = seq
 
     @staticmethod
     def run_command(cmd: str):

@@ -2,8 +2,17 @@
 static uint32_t tx_seq = 0;          /* seq of the next outgoing record          */
 static uint32_t stat_badrx = 0;      /* inbound lines that failed framing/CRC     */
 static bool     have_cmd = false;    /* has any command been applied yet?         */
-static uint32_t last_cmd_seq = 0;    /* seq of the last command applied           */
-static char     last_reply[96];      /* what we answered it with (for duplicates) */
+static uint32_t newest_cmd_seq = 0;  /* seq of the newest command applied         */
+static char     last_reply[96];      /* the reply being sent (see handle_frame)    */
+
+/* The last few replies, so a resend gets its original answer instead of being applied
+ * twice. More than one: a PING or another command can arrive between a command and its
+ * resend (fixed 2026-10-19; keeping only the last one let such a resend apply again). */
+#define REPLY_CACHE 4
+#define NEW_PC_GAP  1000             /* seq this far below the newest = the PC app restarted */
+static struct { uint32_t seq; char reply[96]; } replies[REPLY_CACHE];
+static uint8_t n_replies = 0;
+static uint8_t next_slot = 0;
 
 static setpoint_t setpoints[] = {
     /* name     min     max    value      units (example limits: use your device's spec) */
@@ -140,14 +149,34 @@ static void handle_frame(char *line) {
 		return;
 	}
 
-	/* 5. Duplicate? Repeat the earlier answer, don't apply it twice. */
-	if (have_cmd && seq == last_cmd_seq) {
-		debug("-- duplicate command, repeating last reply --\r\n");
+	/* 5. Heartbeat: answered, never remembered (it isn't a command). */
+	if (strcmp(comma + 1, "PING") == 0) {
+		snprintf(last_reply, sizeof last_reply, "ACK,%lu,PONG", (unsigned long)seq);
 		frame_send(last_reply);
 		return;
 	}
 
-	/* 6. Apply it and answer */
+	/* 6. Duplicate? Repeat the earlier answer, don't apply it twice. */
+	for (uint8_t i = 0; i < n_replies; i++) {
+		if (replies[i].seq == seq) {
+			debug("-- duplicate command, repeating its reply --\r\n");
+			frame_send(replies[i].reply);
+			return;
+		}
+	}
+	if (have_cmd && seq < newest_cmd_seq) {
+		if (newest_cmd_seq - seq > NEW_PC_GAP) {
+			n_replies = 0;               /* the PC app restarted: start over */
+			next_slot = 0;
+		} else {
+			/* Older than anything remembered: applying it could undo a newer command. */
+			snprintf(last_reply, sizeof last_reply, "NAK,%lu,STALE", (unsigned long)seq);
+			frame_send(last_reply);
+			return;
+		}
+	}
+
+	/* 7. Apply it and answer */
 	char detail[64];
 	const char *err = run_command(comma + 1, detail, sizeof detail);
 	if (err != NULL) {
@@ -158,7 +187,13 @@ static void handle_frame(char *line) {
 		snprintf(last_reply, sizeof last_reply, "ACK,%lu", (unsigned long)seq);
 	}
 	have_cmd = true;
-	last_cmd_seq = seq;
+	newest_cmd_seq = seq;
+	replies[next_slot].seq = seq;
+	strcpy(replies[next_slot].reply, last_reply);
+	next_slot = (uint8_t)((next_slot + 1) % REPLY_CACHE);
+	if (n_replies < REPLY_CACHE) {
+		n_replies++;
+	}
 
 	debug("TX: ");
 	debug(last_reply);

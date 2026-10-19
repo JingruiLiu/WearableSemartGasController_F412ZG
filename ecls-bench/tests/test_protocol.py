@@ -71,12 +71,23 @@ class Compat(unittest.TestCase):
                      "----Report_Before_Lung----"]:
             self.assertEqual(self.values(line), {}, line)
 
-    def test_errors(self):
+    def test_errors_and_warnings(self):
         for line in ["CO2 Error: 3", "[Flow Error: 2]", "Error executing sfm3400_prepare 5",
-                     "error executing forced calibration: 7"]:
-            values, is_error = parse_text(line)
-            self.assertEqual((values, is_error), ([], True), line)
-        self.assertFalse(parse_text("[sweep_E = 0.1]")[1])   # PID error term is data, not an error
+                     "error executing forced calibration: 7", "[Pressure Error: ADC start failed]",
+                     "[Sensor fault - holding last blower PWM: 512.000000]",
+                     "[Cmd Error: SetSweep expects a number]"]:
+            self.assertEqual(parse_text(line), ([], "err"), line)
+        self.assertEqual(parse_text("[Sensor Warning: Flow = 12.300 out of [0.0, 10.0]]"), ([], "warn"))
+        self.assertEqual(parse_text("[sweep_E = 0.1]")[1], "")   # PID error term is data, not an error
+
+    def test_newer_lab_firmware_replies(self):
+        # Replies to Rui's [SetEGCO2] / [SetSweep] / [PID] commands (usart.c on origin/master).
+        self.assertEqual(self.values("Target EGCO2 = 40.000 mmHg"), {"target_egco2": 40.0})
+        self.assertEqual(self.values("Manual sweep = 4.000"), {"manual_sweep": 4.0})
+        self.assertEqual(self.values("[Blower M2 Sweep is 512] "), {"blower_m2_sweep": 512.0})
+        self.assertEqual(self.values("Blower M1 is set "), {})
+        self.assertEqual(self.values("Flow PID updated: Kp=1.200 Ki=0.100 Kd=0.000"),
+                         {"kp": 1.2, "ki": 0.1, "kd": 0.0})
 
     def test_slug(self):
         self.assertEqual(slug("Current Flow"), "current_flow")

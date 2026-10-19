@@ -36,6 +36,12 @@ commands; the long-term goal is a universal, self-describing lab data platform
   M2/M3 not yet user-tested). Next: M5 controls or board integration. Code: ecls_remote/
 - Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
   (firmware/descriptor/) build on Phase 5. Integrating both on the board is still to do, with me.
+- Rui's firmware + Wi-Fi (2026-10-19): firmware/rui_link/rui_link_snippets.c, guide
+  docs/RUI_INTEGRATION.md. Decided: paste into his main.c (USER CODE sections), keep the link
+  alive by overriding the weak HAL_Delay, printf -> framed L records, Wi-Fi commands "[...]"
+  injected into his usart.c parser, no descriptor. Host-tested (tests/test_rui_link.py), not on
+  hardware yet. Duplicate fix: firmware keeps the last 4 replies, PING not cached, older seq ->
+  NAK STALE (applied to phase5_snippets.c and the simulator too).
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .`
@@ -44,6 +50,8 @@ commands; the long-term goal is a universal, self-describing lab data platform
   (HAL_Delay), so the link state machine likely needs a timer/SysTick tick (discuss first).
 
 ## Reference
-- firmware/lab_reference/: the lab's existing ECLS firmware (author: jingruil, a teammate).
-  Read-only reference for what the platform must support. Missing: user_gen.c/.h,
-  control.h, gas.h, blowers.h.
+- firmware/lab_reference/: the lab's ECLS firmware (author: Rui / jingruil, a teammate), source
+  copied 2026-10-19 from origin/master (Core/Inc, Core/Src, STC_DEVICE, .ioc; build output and ST
+  drivers left out). Read-only reference. Commands arrive on USART3 (ReceiveToIdle interrupt,
+  parsed in usart.c Uart_ProcessCommand): `[SetSweep]<f>`, `[SetEGCO2]<f>`, `[PID]<Kp> <Ki> <Kd>`,
+  `[AutoSweep]`; replies are printf text. Main loop still blocks (HAL_Delay(500)).
