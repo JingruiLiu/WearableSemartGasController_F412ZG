@@ -4,9 +4,9 @@
 // One render loop drives every plot, so they all share the same time window and scroll in
 // step. It redraws at most RENDER_FPS times a second, and only plots that are visible.
 
+import { Gauge } from "./gauge.js";
 import { groupChannels } from "./groups.js";
 import { Plot } from "./plot.js";
-import { States } from "./states.js";
 import { Tiles } from "./tiles.js";
 
 const RENDER_FPS = 20;
@@ -17,12 +17,12 @@ export class Dashboard {
     this.els = els;
     this.store = store;
     this.plots = new Map();          // group key -> Plot
+    this.gauges = [];
     this.colorSlot = new Map();      // channel key "sid|id" -> slot number (stable for the whole session)
     this.signature = "";
     this.startedAt = new Map();      // sid -> ms of first connect
     this.tiles = new Tiles(els.tiles, store);
     this.diagTiles = new Tiles(els.diagTiles, store);
-    this.states = new States(els.states);
     this.groups = { main: [], diag: [] };
 
     const self = this;
@@ -81,8 +81,6 @@ export class Dashboard {
     }
     const descriptors = new Map(sessions.filter((s) => s.descriptor && s.desc_state === "ok")
       .map((s) => [s.sid, s.descriptor]));
-    this.states.update(new Map(sessions.map((s) => [s.sid, s.states || {}])));
-
     const sig = JSON.stringify([channels.map((c) => [c.sid, c.id, c.label, c.unit, c.min, c.max, c.hint, c.role]),
       [...descriptors].map(([sid, d]) => [sid, d.crc])]);
     if (sig === this.signature) return;
@@ -94,14 +92,7 @@ export class Dashboard {
         if (!this.colorSlot.has(k) && this.colorSlot.size < SLOTS) this.colorSlot.set(k, this.colorSlot.size + 1);
       }
     }
-    const controls = [];
-    for (const [sid, d] of descriptors) {
-      for (const [id, it] of Object.entries(d.items)) {
-        if (it.kind === "MODE" || it.kind === "SW") controls.push({ sid, id, ...it });
-      }
-    }
-    this.states.build(controls);
-    this.states.update(new Map(sessions.map((s) => [s.sid, s.states || {}])));
+
     this.els.empty.hidden = channels.length > 0;
     this.els.diagSection.hidden = this.groups.diag.length === 0;
     this.els.diagCount.textContent = this.groups.diag.length ? `(${this.groups.diag.length})` : "";
@@ -154,6 +145,11 @@ export class Dashboard {
       container.appendChild(p.el);      // re-append in group order
     }
     this.els.plots.classList.toggle("many", main.filter((g) => g.plot).length > 3);
+
+    // Gauges are cheap SVG: just rebuild them all.
+    for (const gauge of this.gauges) gauge.destroy();
+    this.gauges = main.filter((g) => g.gauge).map((g) => new Gauge(this.els.gauges, g.measured, this.color(g.key), this.store));
+    this.els.gauges.hidden = this.gauges.length === 0;
     this.dirty = true;
   }
 
@@ -190,6 +186,7 @@ export class Dashboard {
       this.lastTiles = now;
       this.tiles.update();
       this.diagTiles.update();
+      for (const gauge of this.gauges) gauge.update();
     }
   }
 }

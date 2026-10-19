@@ -129,8 +129,8 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         await self.ws.send_json({"type": "serial_open", "port": port, "baud": 115200})
         sid = f"serial:{port}"
         await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "gas" in m["data"])
-        await self.ws.send_json({"type": "send", "sid": sid, "text": "start", "raw": True})
-        await self.wait_for(self.term_has(sid, "echo: start"))
+        await self.ws.send_json({"type": "send", "sid": sid, "text": "[SetEGCO2]42", "raw": True})
+        await self.wait_for(self.term_has(sid, "Target EGCO2 = 42.000 mmHg"))   # Rui's reply text
         await self.ws.send_json({"type": "serial_close", "sid": sid})
         await self.wait_for(lambda m: m["type"] == "sessions" and
                             any(s["sid"] == sid and not s["connected"] for s in m["list"]))

@@ -33,7 +33,10 @@ commands; the long-term goal is a universal, self-describing lab data platform
 - ECLS-Remote, committed on dev_logger: M0 skeleton, M1 links (TCP :3333 + USB serial, Phase 5
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
-  M2/M3 not yet user-tested). Next: M5 controls or board integration. Code: ecls_remote/
+  M2/M3 not yet user-tested). M5 controls + M6 gauges built 2026-10-19 (see PLATFORM_PLAN),
+  not committed. Control "confirmed" messages clear after 3 s (user request); refusals stay.
+  Rui profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with Rui; sweep
+  0.7-20 is from his control.h. Next: M4 layout / M7 recording. Code: ecls_remote/
 - Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
   (firmware/descriptor/) build on Phase 5. Integrating both on the board is still to do, with me.
 - Rui's firmware + Wi-Fi (2026-10-19): firmware/rui_link/rui_link_snippets.c, guide

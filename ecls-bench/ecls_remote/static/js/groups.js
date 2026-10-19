@@ -11,7 +11,7 @@
 // (fromDescriptor below); only channels it doesn't mention still go through the guesses.
 //
 // A group is { key, sid, measured, target, extra: [more channels on the same axis],
-//              plot: show a plot?, tile: show a tile? }.
+//              plot: show a plot?, tile: show a tile?, gauge: show a dial gauge? }.
 
 const TARGET_WORDS = /\b(set ?point|setpoint|target|sp)\b/i;
 const FILLER_WORDS = /\b(current|measured|actual|meas|value|reading)\b/gi;
@@ -28,7 +28,12 @@ function targetBase(label) {
 }
 
 function group(ch, target = null, extra = [], plot = true) {
-  return { key: `${ch.sid}|${ch.id}`, sid: ch.sid, measured: ch, target, extra, plot, tile: true };
+  return { key: `${ch.sid}|${ch.id}`, sid: ch.sid, measured: ch, target, extra, plot, tile: true, gauge: false };
+}
+
+// hint "gauge" gets a dial instead of a plot, but only with a real range to draw the scale.
+function wantsGauge(c) {
+  return c.hint === "gauge" && Number.isFinite(c.min) && Number.isFinite(c.max) && c.max > c.min;
 }
 
 // What the device declared. GRP: one plot per group; a CH + SP pair is a value with its target.
@@ -49,7 +54,9 @@ function fromDescriptor(sid, desc, channels) {
   for (const c of channels) {
     if (placed.has(c.id) || c.hint === "hidden") continue;
     if (c.kind === "CH") {
-      (c.role === "diag" ? diag : main).push(group(c, null, [], c.hint !== "tile"));
+      const g = group(c, null, [], c.hint !== "tile" && !wantsGauge(c));
+      g.gauge = wantsGauge(c);
+      (c.role === "diag" ? diag : main).push(g);
     } else if (c.kind === "SP") {
       // A setpoint on its own is a tile (its control arrives in M5); tuning goes with diagnostics.
       (c.role === "tuning" ? diag : main).push(group(c, null, [], false));

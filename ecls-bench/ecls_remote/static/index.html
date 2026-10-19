@@ -20,13 +20,22 @@
     <div class="link" id="link" data-state="connecting" title="Connection to the ECLS-Remote server">
       <span class="dot"></span><span class="label">Connecting…</span>
     </div>
+    <button class="arm-btn" id="arm-btn" type="button" aria-pressed="false"
+            title="Controls are locked. Arm to change values; they lock again after a minute without use.">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <span class="label">Locked</span>
+    </button>
     <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch theme" title="Switch theme"></button>
   </header>
 
   <main class="workspace">
     <aside class="side" aria-label="Values">
-      <div class="states" id="states" hidden></div>
+      <div class="controls" id="controls" hidden></div>
       <div id="tiles"></div>
+      <details class="tuning" id="tuning-section" hidden>
+        <summary>Tuning</summary>
+        <div class="controls" id="tuning"></div>
+      </details>
     </aside>
 
     <section class="plots-area" aria-label="Plots">
@@ -47,6 +56,7 @@
         <span class="hint">Drag across a plot to zoom, double-click to reset</span>
       </div>
       <div class="plots" id="plots"></div>
+      <div class="gauges" id="gauges" hidden></div>
       <div class="empty-state" id="empty">
         <h1>Waiting for data</h1>
         <p>Plots and values appear here by themselves as soon as a device sends telemetry or
@@ -65,6 +75,7 @@
     <div class="drawer-tabs" role="tablist">
       <button type="button" role="tab" class="tab" data-tab="term" aria-selected="true">Terminal</button>
       <button type="button" role="tab" class="tab" data-tab="links" aria-selected="false">Links</button>
+      <button type="button" role="tab" class="tab" data-tab="commands" aria-selected="false">Commands</button>
       <span class="link-summary" id="link-summary"></span>
       <div class="spacer"></div>
       <button type="button" class="icon-btn" id="drawer-toggle" aria-label="Collapse drawer" title="Collapse drawer">
@@ -90,6 +101,14 @@
       </form>
     </div>
 
+    <div class="drawer-panel commands-panel" data-panel="commands" hidden>
+      <table class="cmdlog">
+        <thead><tr><th>Time</th><th>Control</th><th>Change</th><th>Sent</th><th>Result</th><th>Details</th></tr></thead>
+        <tbody id="cmdlog"></tbody>
+      </table>
+      <p class="empty-note" id="cmdlog-empty">No commands yet. Every change made with the controls is listed here and saved to logs/commands-&lt;date&gt;.csv.</p>
+    </div>
+
     <div class="drawer-panel links-panel" data-panel="links" hidden>
       <div class="links-grid" id="links"></div>
       <form class="serial-form" id="serial-form">
@@ -112,6 +131,17 @@
       </form>
     </div>
   </section>
+
+  <dialog class="confirm" id="confirm-dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-detail"></p>
+      <div class="confirm-buttons">
+        <button value="cancel" class="btn ghost">Cancel</button>
+        <button value="ok" class="btn" id="confirm-ok">Change it</button>
+      </div>
+    </form>
+  </dialog>
 
   <footer class="statusbar">
     <span id="server-info">server: –</span>

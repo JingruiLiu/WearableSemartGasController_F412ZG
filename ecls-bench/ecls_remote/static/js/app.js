@@ -1,5 +1,7 @@
 // Page entry point: wires the server link to the dashboard, the drawer and its panels.
 
+import { CommandLog } from "./commandlog.js";
+import { ControlPanel } from "./controlpanel.js";
 import { Dashboard } from "./dashboard.js";
 import { renderLinks } from "./links.js";
 import { Store } from "./store.js";
@@ -15,12 +17,53 @@ const link = new ServerLink();
 const store = new Store();
 const term = new Terminal($("term"), { autoscroll: $("autoscroll") });
 const dashboard = new Dashboard({
-  tiles: $("tiles"), states: $("states"), plots: $("plots"), empty: $("empty"),
+  tiles: $("tiles"), plots: $("plots"), gauges: $("gauges"), empty: $("empty"),
   diagSection: $("diag-section"), diagCount: $("diag-count"), diagTiles: $("diag-tiles"), diagPlots: $("diag-plots"),
   window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
 }, store);
 let sessions = [];
 let tcp = null;
+
+// ---------------------------------------------------------------- controls
+let reqId = 0;
+function sendRequest(msg) {
+  reqId += 1;
+  link.send({ ...msg, req: reqId });
+  return reqId;
+}
+
+// The big-change question. Resolves true only if "Change it" was pressed.
+function confirmDialog(title, detail) {
+  const dlg = $("confirm-dialog");
+  $("confirm-title").textContent = title;
+  $("confirm-detail").textContent = detail;
+  dlg.returnValue = "cancel";
+  dlg.showModal();
+  $("confirm-ok").focus();
+  return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
+}
+
+const panel = new ControlPanel({ main: $("controls"), tuning: $("tuning"), tuningSection: $("tuning-section") },
+                               sendRequest, confirmDialog);
+const cmdlog = new CommandLog($("cmdlog"), $("cmdlog-empty"));
+link.on("control_result", (msg) => panel.result(msg));
+link.on("cmdlog", (msg) => cmdlog.add(msg.entries));
+
+// Arm-to-edit. The server owns the state (and refuses commands while locked); this only
+// shows it and asks to change it.
+let armed = false;
+link.on("arm", (msg) => {
+  armed = msg.remaining > 0;
+  const btn = $("arm-btn");
+  btn.classList.toggle("armed", armed);
+  btn.setAttribute("aria-pressed", String(armed));
+  const m = Math.floor(msg.remaining / 60), sec = String(msg.remaining % 60).padStart(2, "0");
+  btn.querySelector(".label").textContent = armed ? `Armed ${m}:${sec}` : "Locked";
+  btn.title = armed ? "Controls are live. Click to lock now." :
+    `Controls are locked. Arm to change values; they lock again after ${msg.period} s without use.`;
+  panel.setArmed(armed);
+});
+$("arm-btn").addEventListener("click", () => link.send({ type: "arm", on: !armed }));
 
 // ---------------------------------------------------------- server connection
 const LABELS = { connecting: "Connecting…", open: "Server connected", closed: "Server offline" };
@@ -34,6 +77,7 @@ link.on("hello", (msg) => {
   // Fresh start (also after the server restarted): drop what the old server sent.
   term.clear();
   store.clear();
+  cmdlog.clear();
   tcp = msg.tcp;
   $("server-info").textContent = `server: ECLS-Remote ${msg.version}`;
   $("tcp-info").textContent = tcp.port ? `device link: TCP port ${tcp.port}, PC_HOST = ${tcp.ip}` : "device link: TCP off";
@@ -50,6 +94,7 @@ function shortName(sid) {
 link.on("sessions", (msg) => {
   sessions = msg.list;
   dashboard.setSessions(sessions);
+  panel.setSessions(sessions, new Map(sessions.map((s) => [s.sid, s.profile ? `${s.profile} (${shortName(s.sid)})` : deviceName(s)])));
   renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }));
   const live = sessions.filter((s) => s.connected);
   $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
@@ -160,4 +205,4 @@ $("send-text").addEventListener("keydown", (e) => {
 });
 
 // For poking around in the browser's developer console: ecls.store, ecls.dashboard.
-window.ecls = { store, dashboard, link };
+window.ecls = { store, dashboard, link, panel };

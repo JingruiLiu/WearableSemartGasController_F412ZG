@@ -136,7 +136,7 @@ export class Plot {
       width, height,
       series,
       scales: {
-        x: { time: clock, range: () => [(view.x0 - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
+        x: { time: clock, range: () => [(this.windowStart() - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
         y: { range: (u, min, max) => (min === max ? [min - 1, max + 1] : uPlot.rangeNum(min, max, 0.1, true)) },
       },
       axes: [
@@ -160,6 +160,13 @@ export class Plot {
     };
     this.u = new uPlot(opts, series.map(() => []), this.body);
     this.u.over.addEventListener("dblclick", () => view.resetZoom());
+  }
+
+  // Left edge of the view. Live, it never goes back past the link's first connect: there is
+  // no data before it, so a fresh link fills the plot instead of half of it.
+  windowStart() {
+    const v = this.view, t0 = v.t0(this.group.sid);
+    return !v.zoom && t0 && t0 > v.x0 && t0 < v.x1 - 1000 ? t0 : v.x0;
   }
 
   // ms that x = 0 stands for: the link's first connect, or the epoch in clock mode.

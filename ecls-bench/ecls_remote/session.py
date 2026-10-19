@@ -16,7 +16,7 @@ record, so plots stay smooth. Unframed text has no device clock: it uses arrival
 import time
 from collections import deque
 
-from . import compat
+from . import compat, controls
 from .descriptor import Assembler
 from .protocol import LineSplitter, frame, parse_line
 
@@ -37,7 +37,7 @@ def _now_ms() -> int:
 
 
 class Session:
-    def __init__(self, sid: str, transport: str, label: str):
+    def __init__(self, sid: str, transport: str, label: str, profiles=None):
         self.sid = sid                  # stable id, e.g. "tcp" or "serial:/dev/cu.usbmodem1103"
         self.transport = transport      # "tcp" | "serial"
         self.label = label
@@ -67,6 +67,14 @@ class Session:
         self.desc_tries = 0
         self.assembler = Assembler()
         self.states = {}                # MODE / SW id -> current device-reported value (text)
+        # Controls (M5, controls.py). For firmware without a descriptor a profile may apply.
+        self.profiles = profiles or []
+        self.profile = None
+        self.ctl_pending = {}           # control id -> the latest change: see apply_control()
+        self.cmd_log = deque(maxlen=200)
+        self.cmd_n = 0                  # numbers the log entries
+        self.log_hook = None            # the Hub's function that writes the log file
+        self.log_fresh = []             # log entries (new or updated) not yet sent to browsers
         self.history = deque(maxlen=HISTORY)
         self.outbox = []                # terminal items not yet sent to the browser
         self.changed = True             # summary changed since last broadcast
@@ -185,6 +193,7 @@ class Session:
                 if self.states.get(cid) != raw:   # a state, not a number to plot
                     self.states[cid] = raw
                     self.changed = True
+                    self._check_reported(cid, raw)
                 continue
             try:
                 value = float(raw)
@@ -199,6 +208,18 @@ class Session:
         for cid, label, value in values:
             self._value(cid, label, value, "compat", t)
         self._term("rx", kind, text, line, level=level)
+        if self.profile is None and self.descriptor is None:
+            for pr in self.profiles:
+                if pr["match_re"].search(text):
+                    self.profile = pr
+                    self.changed = True
+                    self.note("info", f"recognised {pr['name']}: its controls come from a PC-side profile")
+                    break
+        if self.profile is not None:
+            for c in self.profile["controls"]:          # actions confirmed by their reply text
+                p = self.ctl_pending.get(c["id"])
+                if c.get("confirm_re") and p and p["state"] in ("sent", "queued") and c["confirm_re"].search(text):
+                    self._ctl_state(p, "confirmed")
 
     def _value(self, cid: str, label: str, value: float, source: str, t: int):
         if cid not in self.channels:
@@ -210,6 +231,8 @@ class Session:
             t = hist[-1][0]             # plots need time to move forward
         hist.append((t, value))
         self.fresh.setdefault(cid, []).append((t, value))
+        if self.ctl_pending:
+            self._check_reported(cid, value)
 
     def _reply(self, line):
         f = line.fields
@@ -231,6 +254,8 @@ class Session:
             self._term("rx", "hb", line.text, line)
             return
         p = self.pending.pop(int(cmd), None) if cmd.isdigit() else None
+        if cmd.isdigit():
+            self._ctl_reply(int(cmd), line.kind, detail)
         self.stats["acks" if line.kind == "ACK" else "naks"] += 1
         what = f" ({p['text']})" if p else ""
         self._term("rx", line.kind, f"{line.kind} #{cmd}{what} {detail}".rstrip(), line,
@@ -280,6 +305,93 @@ class Session:
         if not same:
             n = len(desc["items"])
             self.note("ok", f"descriptor: {desc['name']} {desc['fw']}, {n} items (#{desc['crc']})")
+
+    # -------------------------------------------------------------- controls
+    def controls(self) -> list:
+        if self.descriptor is not None and self.desc_state == "ok":
+            return controls.from_descriptor(self.descriptor)
+        if self.profile is not None:
+            return controls.from_profile(self.profile)
+        return []
+
+    def control_value(self, c: dict):
+        """The device-reported value: never what the PC last sent."""
+        if c["kind"] in ("MODE", "SW"):
+            return self.states.get(c["id"])
+        hist = self.samples.get(c.get("report") or "")
+        return hist[-1][1] if hist else None
+
+    def apply_control(self, cid: str, value, confirmed: bool = False) -> dict:
+        """Validate, send and start tracking a change. Returns {"ok": bool, ...}."""
+        c = next((x for x in self.controls() if x["id"] == cid), None)
+        if c is None:
+            return {"ok": False, "reason": f"no control {cid} on this device"}
+        if not self.connected:
+            return {"ok": False, "reason": "device not connected"}
+        current = self.control_value(c)
+        v, err = controls.validate(c, value, current, confirmed)
+        if err == "confirm":
+            return {"ok": False, "confirm": True, "from": current, "to": float(value)}
+        if err:
+            self._new_entry(c, current, value, "", "blocked", err)   # logged, never sent
+            return {"ok": False, "reason": err}
+        text = controls.command_text(c, v)
+        sent = self.send_command(text) if self.framed else self.send_raw(text)
+        if not sent:
+            return {"ok": False, "reason": "could not send"}
+        self.ctl_pending[cid] = self._new_entry(c, current, v, text, "sent")
+        self.changed = True
+        return {"ok": True, "text": text}
+
+    def _new_entry(self, c: dict, current, to, text: str, state: str, reason: str = "") -> dict:
+        self.cmd_n += 1
+        entry = {"n": self.cmd_n, "t": _now_ms(), "sid": self.sid,
+                 "id": c["id"], "label": c["label"], "unit": c.get("unit", ""), "from": current, "to": to,
+                 "text": text, "state": state, "reason": reason, "applied": None,
+                 "seq": self.cmd_seq if self.framed and text else None, "t_mono": time.monotonic(),
+                 "control": c}
+        self.cmd_log.append(entry)
+        self._log(entry)
+        return entry
+
+    def _ctl_reply(self, seq: int, kind: str, detail: str):
+        for p in self.ctl_pending.values():
+            if p["seq"] != seq or p["state"] not in ("sent", "queued"):
+                continue
+            if kind == "NAK":
+                self._ctl_state(p, "failed", detail or "refused")
+            elif kind == "TIMEOUT":
+                self._ctl_state(p, "failed", detail)
+            elif p["control"]["source"] == "descriptor":
+                # ACK,<seq>,<id>=<applied value>: the device tells us what it actually set.
+                _, _, applied = detail.partition("=")
+                p["applied"] = applied or None
+                self._ctl_state(p, "confirmed")
+            else:
+                self._ctl_state(p, "queued")   # Rui-style: ACK = queued; his reply confirms
+            return
+
+    def _check_reported(self, cid: str, value):
+        for p in self.ctl_pending.values():
+            c = p["control"]
+            if p["state"] in ("sent", "queued") and c.get("report", c["id"]) == cid and c["kind"] != "ACTION":
+                if controls.matches(c, p["to"], value):
+                    p["applied"] = controls.fmt(value) if isinstance(value, float) else value
+                    self._ctl_state(p, "confirmed")
+
+    def _ctl_state(self, p: dict, state: str, reason: str = ""):
+        p["state"], p["reason"] = state, reason
+        self.changed = True
+        self._log(p)
+        level = {"confirmed": "ok", "failed": "err", "unconfirmed": "warn"}.get(state)
+        if level:
+            what = f"{p['label']} -> {controls.fmt(p['to']) if isinstance(p['to'], float) else p['to']}"
+            self.note(level, f"control {what}: {state}{': ' + reason if reason else ''}")
+
+    def _log(self, entry: dict):
+        self.log_fresh.append(entry)
+        if self.log_hook:
+            self.log_hook(entry)
 
     # ------------------------------------------------------------------ send
     def send_command(self, text: str) -> bool:
@@ -337,6 +449,12 @@ class Session:
                 del self.pending[seq]
                 self.stats["timeouts"] += 1
                 self.note("err", f"#{seq} ({p['text']}) was never acknowledged")
+                self._ctl_reply(seq, "TIMEOUT", "no reply")
+
+        for p in self.ctl_pending.values():          # profile devices: their reply never came
+            if p["state"] in ("sent", "queued") and t - p["t_mono"] > controls.CONFIRM_TIMEOUT_S + \
+                    (ACK_TIMEOUT_S * (MAX_RESENDS + 1) if p["seq"] is not None else 0):
+                self._ctl_state(p, "unconfirmed", "the device did not report the new value")
 
         # A DESC that was ACKed (or never answered) but whose END never came.
         if self.desc_state in ("asked", "receiving") and self.desc_deadline and t > self.desc_deadline:
@@ -381,7 +499,17 @@ class Session:
             "desc_state": self.desc_state,
             "descriptor": self.descriptor,
             "states": self.states,
+            "profile": self.profile["name"] if self.profile else None,
+            "controls": [dict(c, value=self.control_value(c),
+                              pending=_public(self.ctl_pending.get(c["id"]))) for c in self.controls()],
             "stats": dict(self.stats, pending=len(self.pending),
                           idle_s=None if self.last_rx is None else round(time.monotonic() - self.last_rx, 1)),
             "channels": self.channels,
         }
+
+
+def _public(entry):
+    """A command-log entry as the browser sees it (without the internal references)."""
+    if entry is None:
+        return None
+    return {k: v for k, v in entry.items() if k not in ("control", "t_mono")}

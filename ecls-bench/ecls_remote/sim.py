@@ -121,6 +121,8 @@ class Device:
         self.splitter = LineSplitter()
         self.out = []                    # bytes waiting to be written
         self.bench = EclsBench() if args.style == "ecls" else None
+        self.rui = {"tegco2": 40.0, "sweep": 4.0, "auto": True}   # --style lab: Rui's settings
+        self.later = []                  # (when, printf line): replies his main loop prints later
 
     def ms(self) -> int:
         return int((time.monotonic() - self.t0) * 1000)
@@ -146,6 +148,10 @@ class Device:
 
     def periodic(self):
         t = time.monotonic() - self.t0
+        now = time.monotonic()
+        for item in [x for x in self.later if x[0] <= now]:
+            self.later.remove(item)
+            self.text(item[1])
         if self.a.style == "ecls":
             lines = self.bench.step(1.0 / self.a.rate, t)
             self.send(lines["fast"])
@@ -181,9 +187,43 @@ class Device:
         for line in self.splitter.feed(data):
             self.handle_frame(line)
 
+    def rui_command(self, text: str):
+        """Rui's usart.c Uart_ProcessCommand: the same commands and reply texts. Returns the
+        reply line, or None if it isn't one of his. (His setters don't range-check.)"""
+        def num(arg):
+            try:
+                return float(arg)
+            except ValueError:
+                return None
+        if text.startswith("[SetEGCO2]"):
+            v = num(text[10:])
+            if v is None:
+                return "[Cmd Error: SetEGCO2 expects a number]"
+            self.rui["tegco2"] = v
+            return f"Target EGCO2 = {v:.3f} mmHg"
+        if text.startswith("[SetSweep]"):
+            v = num(text[10:])
+            if v is None:
+                return "[Cmd Error: SetSweep expects a number]"
+            self.rui["sweep"], self.rui["auto"] = v, False
+            return f"Manual sweep = {v:.3f}"
+        if text.startswith("[PID]"):
+            parts = (text[5:].split() + ["0", "0", "0"])[:3]
+            kp, ki, kd = (num(x) or 0.0 for x in parts)
+            return f"Flow PID updated: Kp={kp:.3f} Ki={ki:.3f} Kd={kd:.3f}"
+        if text.startswith("[AutoSweep]"):
+            self.rui["auto"] = True
+            return "Sweep mode: AUTO (PID)"
+        if text.startswith("["):
+            return "[Cmd Error: unknown command]"
+        return None
+
     def handle_frame(self, line: str):
         if self.a.unframed:
-            self.out.append(f"echo: {line}\r\n".encode())   # lab firmware: unknown parser
+            # Lab firmware over USB: his parser answers in plain text (or ignores the line).
+            reply = self.rui_command(line.strip()) if self.a.style == "lab" else None
+            if reply:
+                self.later.append((time.monotonic() + 0.3, reply))   # his loop runs it later
             return
         star = line.rfind("*")
         if star < 0 or len(line) - star != 5:
@@ -216,7 +256,16 @@ class Device:
             for r in self.bench.records():
                 self.send(r)             # each one framed, with its own seq (loss applies too)
             return
-        if self.bench and cmd.startswith("SET,"):
+        if self.a.style == "lab":
+            # Rui's firmware with the Wi-Fi link (firmware/rui_link): his commands are queued
+            # for his parser (ACK QUEUED), the reply comes later as a printf line.
+            reply_text = self.rui_command(cmd) if cmd.startswith("[") else None
+            if reply_text is None:
+                err, detail = "UNKNOWN_CMD", ""
+            else:
+                err, detail = None, "QUEUED"
+                self.later.append((time.monotonic() + 0.3, reply_text))
+        elif self.bench and cmd.startswith("SET,"):
             err, detail = self.bench.set(cmd[4:])
         else:
             err, detail = self.run_command(cmd)

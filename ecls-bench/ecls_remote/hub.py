@@ -9,11 +9,14 @@ would be wasteful, and the eye can't follow faster than ~10 updates a second any
 """
 
 import asyncio
+import csv
 import json
 import time
+from datetime import datetime
+from pathlib import Path
 
-from . import __version__
-from .session import Session
+from . import __version__, controls
+from .session import Session, _public
 from .transports import serial_port
 from .transports.tcp import TcpServer, local_ip
 
@@ -27,7 +30,12 @@ def _columns(points) -> list:
 
 
 class Hub:
-    def __init__(self, tcp_port: int | None):
+    def __init__(self, tcp_port: int | None, log_dir: Path | None = None):
+        self.profiles = controls.load_profiles()
+        # Arm-to-edit: one switch for the whole screen. Controls are refused unless armed;
+        # it switches itself off ARM_S after the last change (or when asked).
+        self.armed_until = 0.0          # monotonic time; 0 = locked
+        self.log_dir = log_dir if log_dir is not None else Path.cwd() / "logs"
         self.clients = set()
         self.sessions = {}               # sid -> Session
         self.serial_links = {}           # sid -> SerialLink (open ports only)
@@ -57,8 +65,33 @@ class Hub:
 
     def _session(self, sid, transport, label) -> Session:
         if sid not in self.sessions:
-            self.sessions[sid] = Session(sid, transport, label)
+            s = Session(sid, transport, label, self.profiles)
+            s.log_hook = self.write_command_log
+            self.sessions[sid] = s
         return self.sessions[sid]
+
+    # ------------------------------------------------------- arm + commands
+    def armed_s(self) -> int:
+        return max(0, round(self.armed_until - time.monotonic()))
+
+    def _arm_msg(self) -> dict:
+        return {"type": "arm", "remaining": self.armed_s(), "period": controls.ARM_S}
+
+    def write_command_log(self, e: dict):
+        """Every control command and every change of its state, one CSV row each, so there
+        is a record on disk of what was asked of the device and what it answered."""
+        try:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            path = self.log_dir / f"commands-{datetime.now():%Y%m%d}.csv"
+            new = not path.exists()
+            with path.open("a", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(["pc_time", "link", "n", "control", "from", "to", "unit", "sent", "state", "applied", "reason"])
+                w.writerow([datetime.now().isoformat(timespec="milliseconds"), e["sid"], e["n"], e["label"],
+                            e["from"], e["to"], e["unit"], e["text"], e["state"], e["applied"] or "", e["reason"]])
+        except OSError as err:          # a full disk must not stop the controls
+            print(f"command log not written: {err}")
 
     # ------------------------------------------------------- to the browser
     async def _send(self, ws, msg: dict):
@@ -95,20 +128,34 @@ class Hub:
             if data:
                 await self._send(ws, {"type": "samples", "sid": s.sid, "data": data, "replay": True})
         await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
+        await self._send(ws, self._arm_msg())
+        log = [_public(e) for s in self.sessions.values() for e in s.cmd_log]
+        if log:
+            await self._send(ws, {"type": "cmdlog", "entries": log, "replay": True})
 
     def remove_client(self, ws):
         self.clients.discard(ws)
 
     async def _pump(self):
         last_summary = 0.0
+        last_arm = None
         while True:
             await asyncio.sleep(FLUSH_S)
             changed = False
+            if self.armed_until and time.monotonic() >= self.armed_until:
+                self.armed_until = 0.0          # lock again by itself
+            arm = self.armed_s()
+            if arm != last_arm:
+                last_arm = arm
+                await self.broadcast(self._arm_msg())
             for s in self.sessions.values():
                 s.tick()
                 if s.outbox:
                     items, s.outbox = s.outbox, []
                     await self.broadcast({"type": "term", "sid": s.sid, "items": items})
+                if s.log_fresh:
+                    entries, s.log_fresh = s.log_fresh, []
+                    await self.broadcast({"type": "cmdlog", "entries": [_public(e) for e in entries]})
                 if s.fresh:
                     fresh, s.fresh = s.fresh, {}
                     data = {cid: _columns(pts) for cid, pts in fresh.items()}
@@ -128,6 +175,11 @@ class Hub:
             text = str(msg.get("text", "")).strip()
             if s and text:
                 (s.send_raw if msg.get("raw") else s.send_command)(text)
+        elif kind == "arm":
+            self.armed_until = time.monotonic() + controls.ARM_S if msg.get("on") else 0.0
+            await self.broadcast(self._arm_msg())
+        elif kind == "control":
+            await self._send(ws, {"type": "control_result", "req": msg.get("req"), **self._control(msg)})
         elif kind == "list_ports":
             await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
         elif kind == "serial_open":
@@ -136,6 +188,17 @@ class Hub:
             link = self.serial_links.pop(msg.get("sid"), None)
             if link:
                 link.close()
+
+    def _control(self, msg: dict) -> dict:
+        s = self.sessions.get(msg.get("sid"))
+        if s is None:
+            return {"ok": False, "reason": "unknown link"}
+        if not self.armed_s():
+            return {"ok": False, "reason": "locked: press Arm first"}
+        result = s.apply_control(str(msg.get("id", "")), msg.get("value"), bool(msg.get("confirmed")))
+        if result.get("ok"):
+            self.armed_until = time.monotonic() + controls.ARM_S   # using it keeps it armed
+        return result
 
     async def _serial_open(self, ws, port: str, baud: int):
         if not port:

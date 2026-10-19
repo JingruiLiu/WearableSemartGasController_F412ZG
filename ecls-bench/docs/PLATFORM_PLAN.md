@@ -72,4 +72,11 @@ M3 auto dashboard: value tiles + live plots with setpoint overlay.
    split (PID terms, PWM, ADC) until the descriptor replaces these guesses.
 M4 layout editing, saved per device.
 M5 controls + safety (Arm, sliders/number boxes, modes, toggles, pending/ACK/NAK, command log) + STM32 side.
-M6 gauges.  M7 recording + replay.  M8 polish, Mac+Windows pass, "add a device / widget" guide.
+   Built 2026-10-19 (PC side): controls from the descriptor, or from a PC-side profile for
+   firmware without one (ecls_remote/profiles/rui_ecls.json). Server enforces Arm (60 s), range,
+   and confirmation of changes > 20% of range or from an unknown current value. "Confirmed"
+   = device reported the value (descriptor ACK id=value, or Rui's printf reply). Every attempt
+   logged in the Commands tab and logs/commands-<date>.csv, incl. ones blocked before sending.
+M6 gauges. Built 2026-10-19: dial (240 deg scale, needle, value as text) for CH with hint
+   "gauge" and a real min/max, in a row under the plots; without a range it stays a plot.
+M7 recording + replay.  M8 polish, Mac+Windows pass, "add a device / widget" guide.
