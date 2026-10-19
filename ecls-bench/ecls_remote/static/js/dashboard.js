@@ -6,6 +6,7 @@
 
 import { groupChannels } from "./groups.js";
 import { Plot } from "./plot.js";
+import { States } from "./states.js";
 import { Tiles } from "./tiles.js";
 
 const RENDER_FPS = 20;
@@ -16,11 +17,12 @@ export class Dashboard {
     this.els = els;
     this.store = store;
     this.plots = new Map();          // group key -> Plot
-    this.colorSlot = new Map();      // group key -> slot number (stable for the whole session)
+    this.colorSlot = new Map();      // channel key "sid|id" -> slot number (stable for the whole session)
     this.signature = "";
     this.startedAt = new Map();      // sid -> ms of first connect
     this.tiles = new Tiles(els.tiles, store);
     this.diagTiles = new Tiles(els.diagTiles, store);
+    this.states = new States(els.states);
     this.groups = { main: [], diag: [] };
 
     const self = this;
@@ -77,51 +79,81 @@ export class Dashboard {
       if (s.started_at) this.startedAt.set(s.sid, s.started_at);
       for (const [id, ch] of Object.entries(s.channels)) channels.push({ sid: s.sid, id, ...ch });
     }
-    const sig = JSON.stringify(channels.map((c) => [c.sid, c.id, c.label, c.unit, c.min, c.max]));
+    const descriptors = new Map(sessions.filter((s) => s.descriptor && s.desc_state === "ok")
+      .map((s) => [s.sid, s.descriptor]));
+    this.states.update(new Map(sessions.map((s) => [s.sid, s.states || {}])));
+
+    const sig = JSON.stringify([channels.map((c) => [c.sid, c.id, c.label, c.unit, c.min, c.max, c.hint, c.role]),
+      [...descriptors].map(([sid, d]) => [sid, d.crc])]);
     if (sig === this.signature) return;
     this.signature = sig;
-    this.groups = groupChannels(channels);
+    this.groups = groupChannels(channels, descriptors);
     for (const g of this.groups.main) {
-      if (!this.colorSlot.has(g.key) && this.colorSlot.size < SLOTS) this.colorSlot.set(g.key, this.colorSlot.size + 1);
+      for (const ch of [g.measured, ...g.extra]) {
+        const k = `${ch.sid}|${ch.id}`;
+        if (!this.colorSlot.has(k) && this.colorSlot.size < SLOTS) this.colorSlot.set(k, this.colorSlot.size + 1);
+      }
     }
+    const controls = [];
+    for (const [sid, d] of descriptors) {
+      for (const [id, it] of Object.entries(d.items)) {
+        if (it.kind === "MODE" || it.kind === "SW") controls.push({ sid, id, ...it });
+      }
+    }
+    this.states.build(controls);
+    this.states.update(new Map(sessions.map((s) => [s.sid, s.states || {}])));
     this.els.empty.hidden = channels.length > 0;
     this.els.diagSection.hidden = this.groups.diag.length === 0;
     this.els.diagCount.textContent = this.groups.diag.length ? `(${this.groups.diag.length})` : "";
     this.rebuild();
   }
 
-  // Groups past the 8th, and diagnostics, are drawn in neutral ink rather than a cycled hue.
+  // Channels past the 8th, and diagnostics, are drawn in neutral ink rather than a cycled hue.
   color(key) {
     const slot = this.colorSlot.get(key);
     return getComputedStyle(document.documentElement).getPropertyValue(slot ? `--series-${slot}` : "--series-neutral").trim();
   }
 
-  colors(groups) {
-    return new Map(groups.map((g) => [g.key, this.color(g.key)]));
+  // One tile per channel: a group's main channel (with its target) and each extra channel.
+  tileEntries(groups) {
+    const out = [];
+    for (const g of groups) {
+      if (!g.tile) continue;
+      out.push({ key: g.key, ch: g.measured, target: g.target });
+      for (const ch of g.extra) out.push({ key: `${ch.sid}|${ch.id}`, ch, target: null });
+    }
+    return out;
   }
 
   rebuild() {
     const { main, diag } = this.groups;
-    this.tiles.build(main, this.colors(main));
-    this.diagTiles.build(diag, this.colors(diag), { compact: true });
+    for (const [tiles, list, opts] of [[this.tiles, main, {}], [this.diagTiles, diag, { compact: true }]]) {
+      const entries = this.tileEntries(list);
+      tiles.build(entries, new Map(entries.map((e) => [e.key, this.color(e.key)])), opts);
+    }
 
     // Keep plots whose group didn't change (no flicker); replace the rest.
     const want = new Map();
     for (const [list, container] of [[main, this.els.plots], [diag, this.els.diagPlots]]) {
-      for (const g of list) want.set(g.key, { g, container });
+      for (const g of list) if (g.plot) want.set(g.key, { g, container });
     }
-    const same = (a, b) => a.measured.id === b.measured.id && a.measured.label === b.measured.label &&
-      (a.target && a.target.id) === (b.target && b.target.id);
+    const ids = (g) => JSON.stringify([g.title, g.measured.id, g.measured.label, g.measured.unit,
+      g.target && g.target.id, g.extra.map((c) => c.id)]);
+    const same = (a, b) => ids(a) === ids(b);
     for (const [key, p] of this.plots) {
       const w = want.get(key);
       if (!w || !same(w.g, p.group) || p.el.parentElement !== w.container) { p.destroy(); this.plots.delete(key); }
     }
     for (const [key, { g, container }] of want) {
       let p = this.plots.get(key);
-      if (!p) { p = new Plot(container, g, this.color(key), this.store, this.view); this.plots.set(key, p); }
+      if (!p) {
+        const colors = [g.measured, ...g.extra].map((ch) => this.color(`${ch.sid}|${ch.id}`));
+        p = new Plot(container, g, colors, this.store, this.view);
+        this.plots.set(key, p);
+      }
       container.appendChild(p.el);      // re-append in group order
     }
-    this.els.plots.classList.toggle("many", main.length > 3);
+    this.els.plots.classList.toggle("many", main.filter((g) => g.plot).length > 3);
     this.dirty = true;
   }
 

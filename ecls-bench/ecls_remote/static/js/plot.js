@@ -1,4 +1,5 @@
-// One live plot: a measured channel, optionally with its target drawn as a dashed step line.
+// One live plot: a measured channel (plus any others its group puts on the same axis),
+// optionally with its target drawn as a dashed step line.
 // One y axis per plot, always: two different quantities get two plots, never two axes.
 //
 // Each frame the plot takes only the samples inside the visible time window (binary search),
@@ -33,18 +34,35 @@ function decimate(t, v, i0, i1, x0, x1, buckets) {
   return [ot, ov];
 }
 
-// Merge two sorted (t, v) series onto one shared x array, null where a series has no sample.
-function join(a, b) {
-  const [at, av] = a, [bt, bv] = b;
-  const x = [], ya = [], yb = [];
-  let i = 0, j = 0;
-  while (i < at.length || j < bt.length) {
-    const ta = i < at.length ? at[i] : Infinity, tb = j < bt.length ? bt[j] : Infinity;
-    if (ta === tb) { x.push(ta); ya.push(av[i++]); yb.push(bv[j++]); }
-    else if (ta < tb) { x.push(ta); ya.push(av[i++]); yb.push(null); }
-    else { x.push(tb); ya.push(null); yb.push(bv[j++]); }
+// Merge sorted (t, v) series onto one shared x array, null where a series has no sample.
+function join(list) {
+  if (list.length === 1) return [list[0][0], list[0][1]];
+  const x = [], ys = list.map(() => []), pos = list.map(() => 0);
+  for (;;) {
+    let t = Infinity;
+    list.forEach(([ts], k) => { if (pos[k] < ts.length && ts[pos[k]] < t) t = ts[pos[k]]; });
+    if (t === Infinity) break;
+    x.push(t);
+    list.forEach(([ts, vs], k) => { ys[k].push(pos[k] < ts.length && ts[pos[k]] === t ? vs[pos[k]++] : null); });
   }
-  return [x, ya, yb];
+  return [x, ...ys];
+}
+
+// Hover readout for one series: series are thinned separately and then merged, so at the
+// hovered x a series may have no sample (null). Show its nearest sample instead of a blank.
+function nearestValue(u, v, sidx, idx) {
+  if (v !== null && v !== undefined) return fmtValue(v);
+  if (idx === null || idx === undefined) return "–";
+  const ys = u.data[sidx];
+  for (let d = 1; d < 200; d++) {
+    if (ys[idx - d] != null) return fmtValue(ys[idx - d]);
+    if (ys[idx + d] != null) return fmtValue(ys[idx + d]);
+  }
+  return "–";
+}
+
+function fmtValue(v) {
+  return Math.abs(v) >= 10000 || Number.isInteger(v) ? v.toFixed(0) : String(Number(v.toPrecision(5)));
 }
 
 function pad(n, w = 2) { return String(n).padStart(w, "0"); }
@@ -71,19 +89,21 @@ function xTicks(view) {
 }
 
 export class Plot {
-  // group: { key, sid, measured, target }; view: shared window/axis/pause state.
-  constructor(container, group, color, store, view) {
+  // group: { key, sid, measured, target, extra }; colors: one per measured + extra channel;
+  // view: shared window/axis/pause state.
+  constructor(container, group, colors, store, view) {
     this.group = group;
     this.store = store;
     this.view = view;
-    this.color = color;
+    this.colors = colors;
+    this.lines = [group.measured, ...(group.extra || [])];
 
     this.el = document.createElement("div");
     this.el.className = "plot";
     this.el.innerHTML = '<div class="plot-head"><span class="swatch"></span><span class="title"></span>' +
       '<span class="plot-unit"></span></div><div class="plot-body"></div>';
-    this.el.querySelector(".swatch").style.background = color;
-    this.el.querySelector(".title").textContent = group.measured.label;
+    this.el.querySelector(".swatch").style.background = colors[0];
+    this.el.querySelector(".title").textContent = group.title || group.measured.label;
     this.el.querySelector(".plot-unit").textContent = group.measured.unit || "";
     container.appendChild(this.el);
     this.body = this.el.querySelector(".plot-body");
@@ -99,12 +119,14 @@ export class Plot {
     const series = [{
       label: clock ? "Time" : "Time (s)",
       value: (u, v) => (v === null || v === undefined ? "–" : clock ? clockText(v, true) : v.toFixed(3)),
-    }, {
-      label: g.measured.label, stroke: this.color, width: 2, points: { show: false }, spanGaps: true,
-    }];
+    }, ...this.lines.map((ch, i) => ({
+      label: ch.label, stroke: this.colors[i], width: 2, points: { show: false }, spanGaps: true,
+      value: nearestValue,
+    }))];
     if (g.target) {
       series.push({
         label: g.target.label, stroke: css("--target"), width: 2, dash: [8, 5], points: { show: false },
+        value: nearestValue,
         spanGaps: true, paths: uPlot.paths.stepped({ align: 1 }),
       });
     }
@@ -121,7 +143,9 @@ export class Plot {
         { ...axis, values: xTicks(view), space: 70 },
         { ...axis, size: 64 },
       ],
-      legend: { show: !!g.target, live: true },     // one series: the title names it, no legend box
+      // One series: the title names it, no legend. Several: the legend sits in the title row,
+      // where it can never cover the data (targets are often drawn near the top).
+      legend: { show: series.length > 2, live: true, mount: (self, el) => this.el.querySelector(".plot-head").appendChild(el) },
       cursor: { drag: { x: true, y: false }, points: { show: false } },
       hooks: {
         // Drag across a plot to zoom all plots to that time span (this pauses the live view).
@@ -134,7 +158,7 @@ export class Plot {
         }],
       },
     };
-    this.u = new uPlot(opts, [[], [], ...(g.target ? [[]] : [])], this.body);
+    this.u = new uPlot(opts, series.map(() => []), this.body);
     this.u.over.addEventListener("dblclick", () => view.resetZoom());
   }
 
@@ -168,13 +192,9 @@ export class Plot {
       const i0 = Math.max(0, lowerBound(s.t, x0) - 1), i1 = lowerBound(s.t, x1 + 1);
       return decimate(s.t, s.v, i0, i1, x0, x1, buckets);
     };
-    const m = slice(this.group.measured);
-    let data;
-    if (this.group.target) {
-      data = join(m, slice(this.group.target));
-    } else {
-      data = [m[0], m[1]];
-    }
+    const parts = this.lines.map(slice);
+    if (this.group.target) parts.push(slice(this.group.target));
+    const data = join(parts);
     const origin = this.origin();
     data[0] = data[0].map((t) => (t - origin) / 1000);   // uPlot x is in seconds
     this.u.setData(data);

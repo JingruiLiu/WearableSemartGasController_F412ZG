@@ -19,10 +19,10 @@ export class Tiles {
     this.tiles = [];
   }
 
-  // groups: [{ key, measured, target }]; colors: key -> CSS color.
-  build(groups, colors, { compact = false } = {}) {
+  // entries: [{ key, ch, target }], one per tile; colors: key -> CSS color.
+  build(entries, colors, { compact = false } = {}) {
     this.el.replaceChildren();
-    this.tiles = groups.map((g) => {
+    this.tiles = entries.map((g) => {
       const tile = document.createElement("div");
       tile.className = `tile${compact ? " compact" : ""}`;
       tile.innerHTML =
@@ -31,8 +31,8 @@ export class Tiles {
         '<div class="tile-target" hidden>target <span class="num"></span></div>' +
         '<div class="tile-bar" hidden><div class="fill"></div><div class="mark"></div></div>';
       tile.querySelector(".swatch").style.background = colors.get(g.key);
-      tile.querySelector(".tile-label").textContent = g.measured.label;
-      tile.querySelector(".unit").textContent = g.measured.unit || "";
+      tile.querySelector(".tile-label").textContent = g.ch.label;
+      tile.querySelector(".unit").textContent = g.ch.unit || "";
       this.el.appendChild(tile);
       return {
         g, tile,
@@ -47,7 +47,7 @@ export class Tiles {
   update() {
     const now = Date.now();
     for (const t of this.tiles) {
-      const m = t.g.measured;
+      const m = t.g.ch;
       const last = this.store.latest(m.sid, m.id);
       t.value.textContent = fmt(last && last.v);
       t.tile.classList.toggle("stale", !last || now - last.t > STALE_MS);
@@ -57,7 +57,7 @@ export class Tiles {
         const lt = this.store.latest(t.g.target.sid, t.g.target.id);
         tv = lt && lt.v;
         t.target.hidden = false;
-        t.targetNum.textContent = fmt(tv);
+        t.targetNum.textContent = `${fmt(tv)}${t.g.target.unit ? " " + t.g.target.unit : ""}`;
       }
 
       const lo = m.min, hi = m.max;

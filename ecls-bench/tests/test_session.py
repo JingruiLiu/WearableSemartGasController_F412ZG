@@ -1,6 +1,7 @@
 import unittest
 
 from ecls_remote import session as session_mod
+from ecls_remote.descriptor import describe
 from ecls_remote.protocol import crc16, frame
 from ecls_remote.session import Session
 
@@ -26,6 +27,7 @@ class SessionTest(unittest.TestCase):
         self.s = Session("tcp", "tcp", "Wi-Fi")
         self.conn = FakeConn()
         self.s.attach(self.conn, "1.2.3.4")
+        self.s.desc_state = "none"   # these tests model Phase 5 firmware (no descriptor)
 
     def latest(self):
         return {cid: pts[-1][1] for cid, pts in self.s.fresh.items()}
@@ -49,6 +51,7 @@ class SessionTest(unittest.TestCase):
         self.s.feed(rec(7, "T,A,1"))
         self.s.detach(self.conn)
         self.s.attach(FakeConn())
+        self.s.desc_state = "none"
         self.s.feed(rec(10, "T,A,1"))
         self.assertEqual(self.s.stats["lost"], 2)
 
@@ -136,6 +139,103 @@ class SessionTest(unittest.TestCase):
         self.s.detach(self.conn)
         self.assertFalse(self.s.send_command("GET"))
         self.assertEqual(self.s.history[-1]["level"], "err")
+
+
+class DescriptorTest(unittest.TestCase):
+    ITEMS = ["D,INFO,Self test,OK",
+             "D,CH,EGCO2,EGCO2,mmHg,0,100,main",
+             "D,SP,TEGCO2,tEGCO2,mmHg,10,80,0.1,main",
+             "D,CH,FLOW,Flow Rate,LPM,0,8,main,gauge",
+             "D,MODE,BLOWER1,Blower #1,idle|ready|run",
+             "D,SW,MOTOR,MotorInit",
+             "D,FUTURE,something new",          # unknown type: must be ignored
+             "D,GRP,CO2,EGCO2|TEGCO2"]
+
+    def setUp(self):
+        self.s = Session("tcp", "tcp", "Wi-Fi")
+        self.conn = FakeConn()
+        self.s.attach(self.conn)
+        self.seq = 0
+
+    def send(self, body):
+        self.s.feed(rec(self.seq, body))
+        self.seq += 1
+
+    def desc_cmd(self):
+        return [m for m in self.conn.sent if ",DESC*" in m]
+
+    def test_asks_after_first_framed_record_and_applies(self):
+        self.send("T,EGCO2,40")
+        self.assertEqual(len(self.desc_cmd()), 1)
+        self.send(f"ACK,{self.s.desc_seq},")
+        for r in describe(self.ITEMS, name="ECLS bench", fw="0.3.0", uid="ABC"):
+            self.send(r)
+        d = self.s.descriptor
+        self.assertEqual(self.s.desc_state, "ok")
+        self.assertEqual((d["name"], d["fw"], d["proto"], d["uid"]), ("ECLS bench", "0.3.0", 1, "ABC"))
+        self.assertEqual(d["items"]["TEGCO2"]["step"], 0.1)
+        self.assertEqual(d["items"]["FLOW"]["hint"], "gauge")
+        self.assertEqual(d["items"]["BLOWER1"]["options"], ["idle", "ready", "run"])
+        self.assertEqual(d["groups"], [{"name": "CO2", "ids": ["EGCO2", "TEGCO2"]}])
+        self.assertEqual(self.s.channels["EGCO2"]["unit"], "mmHg")   # replaces the T-name guess
+        self.send("T,EGCO2,41,BLOWER1,ready,MOTOR,1")
+        self.assertEqual(self.s.states, {"BLOWER1": "ready", "MOTOR": "1"})
+        self.assertNotIn("BLOWER1", self.s.channels)                   # states aren't plotted
+
+    def test_records_before_ack_are_fine(self):
+        self.send("T,A,1")
+        seq = self.s.desc_seq
+        for r in describe(self.ITEMS):
+            self.send(r)
+        self.send(f"ACK,{seq},")
+        self.assertEqual(self.s.desc_state, "ok")
+
+    def test_missing_record_is_detected_and_retried(self):
+        self.send("T,A,1")
+        self.send(f"ACK,{self.s.desc_seq},")
+        recs = describe(self.ITEMS)
+        for r in recs[:3] + recs[4:]:                                  # one record lost
+            self.send(r)
+        self.assertIsNone(self.s.descriptor)
+        self.assertEqual(len(self.desc_cmd()), 2)                      # asked again
+
+    def test_corrupted_content_fails_checksum(self):
+        self.send("T,A,1")
+        self.send(f"ACK,{self.s.desc_seq},")
+        recs = describe(self.ITEMS)
+        recs[2] = recs[2].replace("100", "200")                        # same count, different text
+        for r in recs:
+            self.send(r)
+        self.assertIsNone(self.s.descriptor)
+        self.assertIn("checksum", [i["text"] for i in self.s.history if i["kind"] == "sys"][-1])
+
+    def test_three_quick_tries_then_slow_retry(self):
+        self.send("T,A,1")
+        for _ in range(3):
+            self.send(f"ACK,{self.s.desc_seq},")
+            self.send("D,DEV,x,1,1,")
+            self.send("D,END,5,0000")
+        self.assertEqual(self.s.desc_state, "failed")
+        self.assertEqual(len(self.desc_cmd()), 3)
+        self.s.tick()
+        self.assertEqual(len(self.desc_cmd()), 3)                      # not immediately...
+        self.s.desc_deadline = 0                                       # ...but once DESC_RETRY_S passed
+        self.s.tick()
+        self.assertEqual(len(self.desc_cmd()), 4)
+
+    def test_firmware_without_descriptor(self):
+        self.send("T,FLOW,4500")
+        self.send(f"NAK,{self.s.desc_seq},UNKNOWN_CMD")
+        self.assertEqual(self.s.desc_state, "none")
+        self.send("T,FLOW,4400")
+        self.assertEqual(len(self.desc_cmd()), 1)                      # not asked again
+
+    def test_restart_asks_again(self):
+        self.send("T,A,1")
+        self.send(f"NAK,{self.s.desc_seq},UNKNOWN_CMD")
+        self.seq = 0                                                   # device rebooted
+        self.send("T,A,1")
+        self.assertEqual(len(self.desc_cmd()), 2)
 
 
 if __name__ == "__main__":

@@ -31,37 +31,10 @@ Python: aiohttp (HTTP + WebSocket), pyserial. Reuse CRC/seq/ACK logic from pc/lu
 Browser: plain ES modules + web components; uPlot (plots), GridStack (layout), SVG gauges.
 Plugins: a transport = one Python file; a widget = one JS file that registers itself.
 
-## Descriptor protocol (v1 draft, freezes at M2)
-Framed like Phase 5 (`seq,ms,<record>*CRC`). One record per line.
-```
-D,DEV,<name>,<fw version>,<proto>,<uid>         proto = 1; uid = STM32 96-bit UID as hex
-D,INFO,<label>,<value>                          serials, self-test results
-D,CH,<id>,<label>,<unit>,<min>,<max>,main|diag  measured channel
-D,SP,<id>,<label>,<unit>,<min>,<max>,<step>,main|tuning   setpoint / tuning parameter (e.g. Kp)
-D,MODE,<id>,<label>,<opt1|opt2|...>             choice (PID|MANUAL, idle|ready|run)
-D,SW,<id>,<label>                               on/off
-D,GRP,<name>,<id1|id2>                          plot together
-D,END,<record count>,<CRC-16 of all D bodies>   PC checks completeness; CRC = layout key
-T,<id>,<value>,<id>,<value>...                  ANY subset of ids, any rate
-E,<INFO|WARN|ERROR>,<message>                   events
-L,<text>                                        free-form text line (framed printf); read by the
-                                                compat adapter, shown in the terminal
-```
-PC -> device: `DESC` (send descriptor), `SET,<id>,<value>`, `PING`. Device answers ACK/NAK as in Phase 5.
-
-Rules:
-- PC ignores unknown record types and extra trailing fields (forward compatibility).
-- SP/MODE/SW ids also appear in `T` frames: that is the device-reported current value the
-  controls display. MODE values are sent as the option text (`PID`), SW as `0`/`1`.
-- ids: `[A-Za-z0-9_]{1,12}`. Labels/units: UTF-8, no `,` `|` `*`. Empty min/max = unbounded.
-- Values are plain decimals (floats OK); optional scale only for integer-only devices.
-- Descriptor is static while running. PC sends `DESC` on connect and after a detected restart
-  (seq reset); missing records (count mismatch) -> PC re-requests.
-- Firmware limits in descriptors must come from the same constants the firmware clamps with.
-- Budget: 115200 baud ~ 11.5 kB/s; at 50 Hz that is ~230 B per T line (~10-12 channels).
-- Without a descriptor, the compat adapter applies (see Decisions). It reads `L` records and
-  unframed lines: `Label: number` / `Label = number` -> channel; hex values ignored; a label
-  containing "error" -> error event. `T` names without a descriptor also become channels.
+## Descriptor protocol: frozen as v1, see docs/DESCRIPTOR.md
+Decided 2026-10-19 when freezing: SET takes decimals (firmware uses strtof); CH/SP records
+may carry one optional display hint (gauge, tile, hidden, slider, number). Compat adapter and
+`L,<text>` (framed printf) remain for devices without a descriptor.
 
 ## Findings from lab firmware (firmware/lab_reference)
 - Output today is free-form printf on USART3 (e.g. `[Plot][Current Flow: %.3f] [Flow Setpoint: %.3f]`,
@@ -88,6 +61,9 @@ M0 skeleton: `python -m ecls_remote` opens browser, empty dashboard, theme switc
 M1 transports + framing (TCP server, serial), terminal panel, link stats, compat adapter.
    Built 2026-10-19 (plus device simulator `python -m ecls_remote.sim` and tests/).
 M2 descriptor: spec + STM32 paste-in DESC code + channel list in UI.
+   Built 2026-10-19: spec frozen (docs/DESCRIPTOR.md), PC assembly/verify/retry, sim
+   --style ecls, read-only mode/switch buttons, units + tile bars, firmware/descriptor/ snippets
+   compiled and checked against the PC by tests/test_firmware.py.
 M3 auto dashboard: value tiles + live plots with setpoint overlay.
    Built 2026-10-19: uPlot (vendored), min/max decimation, device-clock timestamps, 10 min
    history replay, name-based target pairing (Setpoint/target/SP, t-prefix) and diagnostics

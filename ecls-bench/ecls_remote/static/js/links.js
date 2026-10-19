@@ -11,6 +11,25 @@ function idle(s) {
   return s < 1 ? "now" : s < 120 ? `${s.toFixed(0)} s ago` : `${(s / 60).toFixed(0)} min ago`;
 }
 
+const DESC_TEXT = {
+  asked: "Asking for descriptor…",
+  receiving: "Receiving descriptor…",
+  none: "No descriptor: names come from its telemetry",
+  failed: "Descriptor incomplete, retrying every 10 s",
+};
+
+function descriptorBlock(s) {
+  const d = s.descriptor;
+  if (s.desc_state === "ok" && d) {
+    const rows = [["Device", `${d.name} ${d.fw}`], ["Descriptor", `#${d.crc}, ${Object.keys(d.items).length} items`],
+                  ...(d.uid ? [["Board id", d.uid]] : []), ...d.info];
+    return `<dl class="stats desc">${rows.map(([k, v]) => stat(k, v)).join("")}</dl>` +
+      (d.warnings.length ? `<div class="sub warn">${d.warnings.map(esc).join("<br>")}</div>` : "");
+  }
+  const text = DESC_TEXT[s.desc_state];
+  return text && s.framed ? `<div class="sub${s.desc_state === "failed" ? " warn" : ""}">${esc(text)}</div>` : "";
+}
+
 export function renderLinks(el, sessions, tcp, onDisconnect) {
   el.innerHTML = sessions.map((s) => {
     const st = s.stats;
@@ -38,6 +57,7 @@ export function renderLinks(el, sessions, tcp, onDisconnect) {
           ${stat("Ping round trip", st.rtt_ms === null ? "–" : `${st.rtt_ms} ms`)}
           ${stat("Last data", idle(st.idle_s))}
         </dl>
+        ${descriptorBlock(s)}
         ${s.transport === "serial" && s.connected
           ? `<button type="button" class="btn danger" data-close="${esc(s.sid)}">Disconnect</button>` : ""}
       </div>`;

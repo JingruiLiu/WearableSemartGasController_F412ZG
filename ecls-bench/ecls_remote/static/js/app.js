@@ -15,7 +15,7 @@ const link = new ServerLink();
 const store = new Store();
 const term = new Terminal($("term"), { autoscroll: $("autoscroll") });
 const dashboard = new Dashboard({
-  tiles: $("tiles"), plots: $("plots"), empty: $("empty"),
+  tiles: $("tiles"), states: $("states"), plots: $("plots"), empty: $("empty"),
   diagSection: $("diag-section"), diagCount: $("diag-count"), diagTiles: $("diag-tiles"), diagPlots: $("diag-plots"),
   window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
 }, store);
@@ -52,13 +52,19 @@ link.on("sessions", (msg) => {
   dashboard.setSessions(sessions);
   renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }));
   const live = sessions.filter((s) => s.connected);
-  $("device").textContent = live.length ? live.map((s) => s.label).join(", ") : "No device";
+  $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
   $("link-summary").textContent = sessions.map(summaryText).join("   ·   ");
   fillSelect($("term-filter-sid"), [["", "All links"], ...sessions.map((s) => [s.sid, s.label])]);
   const before = $("send-sid").value;
   fillSelect($("send-sid"), live.map((s) => [s.sid, s.label]));
   if ($("send-sid").value !== before) suggestRaw();
 });
+
+// "ECLS bench 0.3.0 (Wi-Fi)" once the device has described itself, else the link's name.
+function deviceName(s) {
+  const d = s.desc_state === "ok" && s.descriptor;
+  return d ? `${d.name} ${d.fw}`.trim() + ` (${shortName(s.sid)})` : s.label;
+}
 
 // Link health in one line, visible even when the drawer is collapsed.
 function summaryText(s) {

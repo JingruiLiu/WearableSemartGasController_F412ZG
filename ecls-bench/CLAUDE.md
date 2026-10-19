@@ -30,12 +30,14 @@ commands; the long-term goal is a universal, self-describing lab data platform
 - NEXT: lab data platform **ECLS-Remote**, see docs/PLATFORM_PLAN.md. Open questions resolved
   2026-10-19. Lab firmware should only gain the AT link (framed printf); the PC compat
   adapter handles its existing output.
-- ECLS-Remote M0 (skeleton) + M1 (TCP :3333 + USB serial, Phase 5 framing, terminal, link stats,
-  compat adapter) built and committed 2026-10-19. M3 (Synex-like screen: tiles left, plots
-  centre with target overlay, terminal/links in bottom drawer) built, not yet committed or
-  user-tested. Next: M2 descriptor, then M5 controls. Code: ecls_remote/
-  Run: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
-  No hardware: `.venv/bin/python -m ecls_remote.sim [--style lab] [--unframed] [--pty] [--loss 0.05]`
+- ECLS-Remote, committed on dev_logger: M0 skeleton, M1 links (TCP :3333 + USB serial, Phase 5
+  framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
+  target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
+  M2/M3 not yet user-tested). Next: M5 controls or board integration. Code: ecls_remote/
+- Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
+  (firmware/descriptor/) build on Phase 5. Integrating both on the board is still to do, with me.
+- Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
+  No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .`
 - Protocol addition (M1): `L,<text>` = framed printf line. Lab firmware integration plan: route its
   printf through frame_send("L,...") once the AT link is added; its main loop blocks ~1.1 s

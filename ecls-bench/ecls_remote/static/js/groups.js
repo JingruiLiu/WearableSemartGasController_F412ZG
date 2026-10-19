@@ -7,7 +7,11 @@
 //                words like "current" / "measured" ("Current Flow" <-> "Flow Setpoint").
 //                tSweep also matches "Sweep Flow Rate" (same first word).
 //   diagnostic:  PID terms (flow_P, sweep_I, pidFlow), PWM, raw ADC, offsets
-// When a device sends a descriptor, its CH/SP/GRP records replace all of this.
+// When a device sends a descriptor, its CH/SP/GRP records replace all of this
+// (fromDescriptor below); only channels it doesn't mention still go through the guesses.
+//
+// A group is { key, sid, measured, target, extra: [more channels on the same axis],
+//              plot: show a plot?, tile: show a tile? }.
 
 const TARGET_WORDS = /\b(set ?point|setpoint|target|sp)\b/i;
 const FILLER_WORDS = /\b(current|measured|actual|meas|value|reading)\b/gi;
@@ -23,9 +27,51 @@ function targetBase(label) {
   return m ? words(m[1]) : null;
 }
 
-// channels: [{ sid, id, label, source, ... }] in arrival order.
-// Returns { main: [group], diag: [group] }; group = { key, sid, measured, target }.
-export function groupChannels(channels) {
+function group(ch, target = null, extra = [], plot = true) {
+  return { key: `${ch.sid}|${ch.id}`, sid: ch.sid, measured: ch, target, extra, plot, tile: true };
+}
+
+// What the device declared. GRP: one plot per group; a CH + SP pair is a value with its target.
+function fromDescriptor(sid, desc, channels) {
+  const byId = new Map(channels.map((c) => [c.id, c]));
+  const main = [], diag = [];
+  const placed = new Set();
+  for (const grp of desc.groups) {
+    const chs = grp.ids.map((id) => byId.get(id)).filter(Boolean);
+    const measured = chs.filter((c) => c.kind === "CH");
+    const target = chs.find((c) => c.kind === "SP") || null;
+    if (!measured.length) continue;
+    const g = group(measured[0], target, measured.slice(1));
+    g.title = grp.name;
+    (measured[0].role === "diag" ? diag : main).push(g);
+    chs.forEach((c) => placed.add(c.id));
+  }
+  for (const c of channels) {
+    if (placed.has(c.id) || c.hint === "hidden") continue;
+    if (c.kind === "CH") {
+      (c.role === "diag" ? diag : main).push(group(c, null, [], c.hint !== "tile"));
+    } else if (c.kind === "SP") {
+      // A setpoint on its own is a tile (its control arrives in M5); tuning goes with diagnostics.
+      (c.role === "tuning" ? diag : main).push(group(c, null, [], false));
+    }
+  }
+  return { main, diag };
+}
+
+// channels: [{ sid, id, label, source, kind?, role?, ... }] in arrival order;
+// descriptors: Map sid -> descriptor (only sessions that have a verified one).
+// Returns { main: [group], diag: [group] }.
+export function groupChannels(channels, descriptors = new Map()) {
+  const main = [], diag = [];
+  for (const [sid, desc] of descriptors) {
+    const r = fromDescriptor(sid, desc, channels.filter((c) => c.sid === sid && c.source === "D"));
+    main.push(...r.main); diag.push(...r.diag);
+  }
+  const guessed = guess(channels.filter((c) => !(descriptors.has(c.sid) && c.source === "D")));
+  return { main: [...main, ...guessed.main], diag: [...diag, ...guessed.diag] };
+}
+
+function guess(channels) {
   const targets = [], others = [];
   for (const ch of channels) {
     const base = targetBase(ch.label);
@@ -49,12 +95,11 @@ export function groupChannels(channels) {
 
   const main = [], diag = [];
   for (const { ch } of others) {
-    const g = { key: `${ch.sid}|${ch.id}`, sid: ch.sid, measured: ch, target: partner.get(ch) || null };
-    (DIAG.test(ch.label) || DIAG.test(ch.id) ? diag : main).push(g);
+    (DIAG.test(ch.label) || DIAG.test(ch.id) ? diag : main).push(group(ch, partner.get(ch) || null));
   }
   // A target with no partner still gets shown, as its own group.
   for (const { ch } of targets) {
-    if (!used.has(ch)) main.push({ key: `${ch.sid}|${ch.id}`, sid: ch.sid, measured: ch, target: null });
+    if (!used.has(ch)) main.push(group(ch));
   }
   // Control loops (a measured value with a target) first, like Synex; otherwise arrival order.
   const loops = main.filter((g) => g.target);

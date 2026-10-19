@@ -134,6 +134,17 @@ label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted)
 .side { overflow: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 #tiles { display: flex; flex-direction: column; gap: 8px; }
 
+/* Modes and switches: Synex-style segmented buttons, device-reported state highlighted. */
+.states { display: flex; flex-direction: column; gap: 10px; margin-bottom: 4px; }
+.state .segments { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 2px;
+                   padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
+.state.switch .segments { max-width: 140px; }
+.state button { font: inherit; padding: 7px 4px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); }
+.state button:disabled { cursor: default; }
+.state button.on { background: var(--accent); color: #fff; font-weight: 600; }
+.state-label { font-size: 12px; color: var(--muted); text-align: center; margin-top: 3px; }
+.state.switch .state-label { text-align: left; }
+
 .tile {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -176,13 +187,10 @@ label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted)
 
 /* uPlot: theme its legend and cursor to match. */
 .uplot { font-family: var(--font); }
-/* The legend floats in the plot's top-right corner instead of taking height below it. */
-.plot-body .u-legend {
-  position: absolute; top: 0; right: 4px; width: auto; z-index: 2;
-  padding: 2px 6px; border-radius: 4px;
-  background: color-mix(in srgb, var(--panel) 85%, transparent);
-  font-size: 12px; color: var(--muted); text-align: left; pointer-events: none;
-}.u-legend .u-marker { border-radius: 2px; }
+/* Legend in the plot's title row, right-aligned (see plot.js). */
+.plot-head .u-legend { margin-left: auto; width: auto; font-size: 12px; font-weight: 400; color: var(--muted); }
+.plot-head .u-legend .u-series > * { padding: 0 2px; }
+.u-legend .u-marker { border-radius: 2px; }
 .u-legend th { font-weight: 400; }
 .u-legend td { font-family: var(--mono); color: var(--text); }
 .u-cursor-x { border-right: 1px dashed var(--muted) !important; }
@@ -250,6 +258,9 @@ label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted)
 .stats dd { margin: 0; text-align: right; font-family: var(--mono); }
 .stats dd.bad { color: var(--err); }
 .link-card .btn { margin-top: 8px; width: 100%; }
+.stats.desc { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.stats.desc dd { word-break: break-all; }
+.link-card .sub.warn { color: var(--warn); margin: 8px 0 0; }
 .serial-form { width: 260px; flex: none; }
 .serial-form h3 { margin: 0 0 8px; font-size: 13px; }
 .serial-form .row { display: flex; gap: 6px; margin-bottom: 6px; }

@@ -75,6 +75,26 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         await self.wait_for(lambda m: m["type"] == "sessions" and
                             any(s["sid"] == "tcp" and s["stats"]["rtt_ms"] is not None for s in m["list"]), 8)
 
+    async def test_ecls_bench_describes_itself(self):
+        self.sim("--style", "ecls", "--rate", "20")
+        m = await self.wait_for(lambda m: m["type"] == "sessions" and
+                                any(s["desc_state"] == "ok" for s in m["list"]))
+        s = next(x for x in m["list"] if x["sid"] == "tcp")
+        d = s["descriptor"]
+        self.assertEqual(d["name"], "ECLS bench")
+        self.assertEqual(s["channels"]["EGCO2"]["unit"], "mmHg")
+        self.assertEqual(d["items"]["BLOWER1"]["options"], ["idle", "ready", "run"])
+        await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,TEGCO2,42.153"})
+        await self.wait_for(self.term_has("tcp", "TEGCO2=42.2"))      # device snaps to its 0.1 step
+        await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,BLOWER1,idle"})
+        await self.wait_for(lambda m: m["type"] == "sessions" and
+                            any(x["states"].get("BLOWER1") == "idle" for x in m["list"]))
+
+    async def test_lossy_descriptor_still_arrives(self):
+        self.sim("--style", "ecls", "--rate", "20", "--loss", "0.05")
+        await self.wait_for(lambda m: m["type"] == "sessions" and
+                            any(s["desc_state"] == "ok" for s in m["list"]), timeout=25)
+
     async def test_new_tab_gets_plot_history(self):
         self.sim("--rate", "50")
         await self.wait_for(lambda m: m["type"] == "samples" and "FLOW" in m["data"])

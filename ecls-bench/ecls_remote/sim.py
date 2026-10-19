@@ -1,6 +1,7 @@
 """Device simulator: test ECLS-Remote without hardware.
 
     python -m ecls_remote.sim                      # Phase 5 firmware over TCP (like the ESP32)
+    python -m ecls_remote.sim --style ecls         # ECLS bench with a descriptor (like the Synex screen)
     python -m ecls_remote.sim --style lab          # lab firmware printf output, framed as L records
     python -m ecls_remote.sim --style lab --unframed   # lab firmware as it is today (plain printf)
     python -m ecls_remote.sim --pty                # macOS/Linux: act as a USB serial port instead
@@ -8,6 +9,7 @@
 
 Replies to commands exactly like firmware/phase5/phase5_snippets.c: PING -> ACK,seq,PONG,
 GET, SET,<name>,<int> with range checks, the same NAK reasons, duplicate seq replayed.
+--style ecls also answers DESC (docs/DESCRIPTOR.md) and takes decimal SET, modes and switches.
 Reconnects by itself if ECLS-Remote restarts, like the ESP32 does.
 """
 
@@ -20,9 +22,92 @@ import socket
 import sys
 import time
 
+from .descriptor import describe
 from .protocol import LineSplitter, crc16, frame
 
 SETPOINTS = {"FLOW": [0, 7000, 0], "SWEEP": [0, 10000, 0], "FIO2": [21, 100, 21]}  # min, max, value
+
+
+class EclsBench:
+    """--style ecls: an ECLS bench that describes itself, modelled on the Synex screen.
+
+    The sweep flow chases its target (tSweep) with noise; EGCO2 falls as sweep rises (more gas
+    exchange), with a few seconds' lag. Blower #1 must be "run" for sweep to flow, and
+    MotorInit must be on for the blood flow (the gauge) to run.
+    """
+    # The single source of truth for limits, like the firmware's constants: the descriptor
+    # and the SET range check both read this table.
+    SP = {  # id: [label, unit, min, max, step, role, value]
+        "TEGCO2": ["tEGCO2", "mmHg", 10, 80, 0.1, "main", 40.0],
+        "TSWEEP": ["tSweep", "LPM", 0.7, 10, 0.1, "main", 4.0],
+        "KP": ["Kp", "", 0, 10, 0.01, "tuning", 1.2],
+    }
+    MODES = {"BLOWER1": ["Blower #1", ["idle", "ready", "run"], "run"],
+             "BLOWER2": ["Blower #2", ["idle", "ready", "run"], "ready"]}
+    SWITCHES = {"MOTOR": ["MotorInit", 1]}
+
+    def __init__(self):
+        self.sweep = 4.0
+        self.co2 = 40.0
+        self.flow = 2.4
+
+    def records(self) -> list:
+        items = ["D,INFO,CO2 sensor,STC31 #8812", "D,INFO,Self test,OK",
+                 "D,CH,EGCO2,EGCO2,mmHg,0,100,main",
+                 "D,SP,TEGCO2,{0},{1},{2},{3},{4},{5}".format(*self.SP["TEGCO2"]),
+                 "D,CH,SWEEP,Sweep Flow Rate,LPM,0,10,main",
+                 "D,SP,TSWEEP,{0},{1},{2},{3},{4},{5}".format(*self.SP["TSWEEP"]),
+                 "D,CH,FLOW,Flow Rate,LPM,0,8,main,gauge",
+                 "D,CH,QWE,QWE,V,-1,1,main,gauge"]
+        items += [f"D,MODE,{k},{v[0]},{'|'.join(v[1])}" for k, v in self.MODES.items()]
+        items += [f"D,SW,{k},{v[0]}" for k, v in self.SWITCHES.items()]
+        items += ["D,CH,SW_P,sweep P,,,,diag", "D,CH,SW_I,sweep I,,,,diag",
+                  "D,SP,KP,{0},{1},{2},{3},{4},{5}".format(*self.SP["KP"]),
+                  "D,GRP,CO2,EGCO2|TEGCO2", "D,GRP,Sweep,SWEEP|TSWEEP"]
+        return describe(items, name="ECLS bench", fw="0.3.0", uid="3F0042000E51333435353530")
+
+    def step(self, dt: float, t: float):
+        target = self.SP["TSWEEP"][6] if self.MODES["BLOWER1"][2] == "run" else 0.0
+        self.sweep += (target - self.sweep) * min(1.0, dt * 2)
+        co2_ss = 160 / (self.sweep + 3)
+        self.co2 += (co2_ss - self.co2) * min(1.0, dt / 3)
+        flow_target = 2.4 if self.SWITCHES["MOTOR"][1] else 0.0
+        self.flow += (flow_target - self.flow) * min(1.0, dt)
+        return {
+            "fast": f"T,EGCO2,{self.co2 + random.gauss(0, 0.3):.2f},TEGCO2,{self.SP['TEGCO2'][6]:g},"
+                    f"SWEEP,{max(0.0, self.sweep + random.gauss(0, 0.6)):.3f},TSWEEP,{self.SP['TSWEEP'][6]:g},"
+                    f"FLOW,{self.flow + random.gauss(0, 0.03):.3f},QWE,{math.sin(t / 4):.3f}",
+            "slow": f"T,SW_P,{(self.SP['TSWEEP'][6] - self.sweep) * self.SP['KP'][6]:.3f},SW_I,0.020,"
+                    f"BLOWER1,{self.MODES['BLOWER1'][2]},BLOWER2,{self.MODES['BLOWER2'][2]},"
+                    f"MOTOR,{self.SWITCHES['MOTOR'][1]},KP,{self.SP['KP'][6]:g}",
+        }
+
+    def set(self, args: str):
+        """SET,<id>,<value> -> (error or None, detail). Same NAK reasons as the firmware."""
+        name, sep, val = args.partition(",")
+        if not sep:
+            return "NOVALUE", ""
+        if name in self.SP:
+            try:
+                v = float(val)            # the firmware uses strtof
+            except ValueError:
+                return "BADNUM", ""
+            sp = self.SP[name]
+            if not sp[2] <= v <= sp[3]:
+                return "RANGE", ""
+            sp[6] = round(round(v / sp[4]) * sp[4], 6)   # snap to the step, like a real control
+            return None, f"{name}={sp[6]:g}"
+        if name in self.MODES:
+            if val not in self.MODES[name][1]:
+                return "BADOPT", ""
+            self.MODES[name][2] = val
+            return None, f"{name}={val}"
+        if name in self.SWITCHES:
+            if val not in ("0", "1"):
+                return "BADNUM", ""
+            self.SWITCHES[name][1] = int(val)
+            return None, f"{name}={val}"
+        return "UNKNOWN_PARAM", ""
 
 
 class Device:
@@ -36,6 +121,7 @@ class Device:
         self.lab_step = 0
         self.splitter = LineSplitter()
         self.out = []                    # bytes waiting to be written
+        self.bench = EclsBench() if args.style == "ecls" else None
 
     def ms(self) -> int:
         return int((time.monotonic() - self.t0) * 1000)
@@ -61,6 +147,13 @@ class Device:
 
     def periodic(self):
         t = time.monotonic() - self.t0
+        if self.a.style == "ecls":
+            lines = self.bench.step(1.0 / self.a.rate, t)
+            self.send(lines["fast"])
+            self.lab_step += 1
+            if self.lab_step % 5 == 0:   # states and diagnostics 5x less often
+                self.send(lines["slow"])
+            return
         if self.a.style == "phase5":
             flow = SETPOINTS["FLOW"][2] + 40 * math.sin(t * 2) + random.gauss(0, 5)
             self.send(f"T,FLOW,{flow:.0f},SWEEP,{SETPOINTS['SWEEP'][2]},FIO2,{SETPOINTS['FIO2'][2]},"
@@ -111,7 +204,16 @@ class Device:
         seq = int(seq_txt)
         if self.have_cmd and seq == self.last_cmd_seq:
             return self.send(self.last_reply)          # duplicate: answer again, don't re-apply
-        err, detail = self.run_command(cmd)
+        if self.bench and cmd == "DESC":
+            self.have_cmd, self.last_cmd_seq, self.last_reply = True, seq, f"ACK,{seq}"
+            self.send(self.last_reply)
+            for r in self.bench.records():
+                self.send(r)             # each one framed, with its own seq (loss applies too)
+            return
+        if self.bench and cmd.startswith("SET,"):
+            err, detail = self.bench.set(cmd[4:])
+        else:
+            err, detail = self.run_command(cmd)
         if err:
             self.last_reply = f"NAK,{seq},{err}"
         else:
@@ -175,14 +277,14 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="127.0.0.1", help="where ECLS-Remote runs (default this PC)")
     ap.add_argument("--port", type=int, default=3333)
-    ap.add_argument("--style", choices=["phase5", "lab"], default="phase5")
+    ap.add_argument("--style", choices=["phase5", "ecls", "lab"], default="phase5")
     ap.add_argument("--unframed", action="store_true", help="plain printf lines, no framing")
     ap.add_argument("--rate", type=float, default=10.0, help="lines per second (default 10)")
     ap.add_argument("--loss", type=float, default=0.0, help="fraction of records lost, e.g. 0.05")
     ap.add_argument("--corrupt", type=float, default=0.0, help="fraction with a bad CRC")
     ap.add_argument("--pty", action="store_true", help="be a serial port instead of TCP (macOS/Linux)")
     args = ap.parse_args()
-    if args.unframed and args.style == "phase5":
+    if args.unframed and args.style in ("phase5", "ecls"):
         args.style = "lab"               # Phase 5 telemetry only exists framed
     period = 1.0 / args.rate
 

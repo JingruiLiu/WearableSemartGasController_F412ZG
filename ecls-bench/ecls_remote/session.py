@@ -17,6 +17,7 @@ import time
 from collections import deque
 
 from . import compat
+from .descriptor import Assembler
 from .protocol import LineSplitter, frame, parse_line
 
 PING_PERIOD_S = 5.0     # must be well under the STM32's HEARTBEAT_TIMEOUT_MS (15 s)
@@ -26,6 +27,9 @@ HISTORY = 500           # terminal lines kept for a browser tab that opens later
 SAMPLE_HISTORY_MS = 10 * 60 * 1000   # samples kept per channel, for plots in a newly opened tab
 SAMPLE_HISTORY_MAX = 100_000         # ...but never more than this many (500 Hz = 200 s)
 CLOCK_DRIFT = 0.001     # how fast the clock offset may creep up (crystals drift ~50 ppm)
+DESC_TIMEOUT_S = 3.0    # all D records should have arrived this long after DESC was ACKed
+DESC_TRIES = 3          # quick tries; after that, one more every DESC_RETRY_S (bad Wi-Fi days)
+DESC_RETRY_S = 10.0
 
 
 def _now_ms() -> int:
@@ -54,6 +58,15 @@ class Session:
         self.fresh = {}                 # id -> [(t_ms, value), ...] not yet sent to the browser
         self.clock = None               # PC ms minus device ms, see the module docstring
         self.started_at = None          # PC ms of the first connect: zero of "seconds since connect"
+        # Descriptor (docs/DESCRIPTOR.md). desc_state: "unknown" (not asked on this connection),
+        # "asked", "receiving", "ok", "none" (device doesn't support it), "failed".
+        self.descriptor = None
+        self.desc_state = "unknown"
+        self.desc_seq = None            # cmd seq of the outstanding DESC
+        self.desc_deadline = None
+        self.desc_tries = 0
+        self.assembler = Assembler()
+        self.states = {}                # MODE / SW id -> current device-reported value (text)
         self.history = deque(maxlen=HISTORY)
         self.outbox = []                # terminal items not yet sent to the browser
         self.changed = True             # summary changed since last broadcast
@@ -73,6 +86,8 @@ class Session:
         if old is not None and old is not conn:
             old.close()
         self.peer = peer
+        self.desc_state = "unknown"     # ask again on every new connection (could be new firmware)
+        self.desc_tries = 0
         if self.started_at is None:
             self.started_at = _now_ms()
         self.splitter = LineSplitter()
@@ -115,6 +130,8 @@ class Session:
         self._rate_count += 1
         self._check_seq(line.seq)
         k = line.kind
+        if self.desc_state == "unknown":
+            self.request_descriptor()
 
         if k in ("ACK", "NAK"):
             self._reply(line)
@@ -125,8 +142,10 @@ class Session:
         elif k == "E":
             sev = (line.fields[0] if line.fields else "INFO").upper()
             self._term("rx", "E", line.text, line, level={"WARN": "warn", "ERROR": "err"}.get(sev, "info"))
+        elif k == "D":
+            self._descriptor_record(line)
         else:
-            # D records (descriptor) are read in M2; unknown types are shown, never fatal.
+            # Unknown record types are shown, never fatal (forward compatibility).
             self._term("rx", k, line.text, line)
 
     def _check_seq(self, seq: int):
@@ -139,6 +158,8 @@ class Session:
             elif seq <= last:
                 self.stats["restarts"] += 1
                 self.clock = None       # its ms counter restarted too
+                self.desc_state = "unknown"   # maybe new firmware: ask again
+                self.desc_tries = 0
                 self.note("warn", f"device restarted (seq #{last} -> #{seq})")
         self.last_seq = seq
 
@@ -156,10 +177,17 @@ class Session:
     def _telemetry(self, line):
         t = self._sample_time(line)
         f = line.fields
+        items = self.descriptor["items"] if self.descriptor else {}
         for i in range(0, len(f) - 1, 2):
-            cid = f[i]
+            cid, raw = f[i], f[i + 1]
+            kind = items.get(cid, {}).get("kind")
+            if kind in ("MODE", "SW"):
+                if self.states.get(cid) != raw:   # a state, not a number to plot
+                    self.states[cid] = raw
+                    self.changed = True
+                continue
             try:
-                value = float(f[i + 1])
+                value = float(raw)
             except ValueError:
                 continue
             self._value(cid, cid, value, "T", t)
@@ -187,6 +215,15 @@ class Session:
         f = line.fields
         cmd = f[0] if f else "?"
         detail = ",".join(f[1:])
+        if cmd.isdigit() and int(cmd) == self.desc_seq:
+            if line.kind == "ACK" and self.desc_state != "ok":   # records may beat their ACK
+                self.desc_state = "receiving"
+                self.desc_deadline = time.monotonic() + DESC_TIMEOUT_S
+            elif detail == "UNKNOWN_CMD":
+                self.desc_state = "none"        # firmware without descriptor support: fine
+                self.changed = True
+                self.note("info", "device has no descriptor; using names from its telemetry")
+            self.desc_seq = None
         if cmd.isdigit() and self.ping_sent and int(cmd) == self.ping_sent[0]:
             self.stats["rtt_ms"] = round((time.monotonic() - self.ping_sent[1]) * 1000)
             self.ping_sent = None
@@ -198,6 +235,51 @@ class Session:
         what = f" ({p['text']})" if p else ""
         self._term("rx", line.kind, f"{line.kind} #{cmd}{what} {detail}".rstrip(), line,
                    level="ok" if line.kind == "ACK" else "err")
+
+    # ------------------------------------------------------------ descriptor
+    def request_descriptor(self):
+        self.desc_tries += 1
+        self.desc_state = "asked"
+        self.desc_deadline = time.monotonic() + DESC_TIMEOUT_S + ACK_TIMEOUT_S * (MAX_RESENDS + 1)
+        if self.send_command("DESC"):
+            self.desc_seq = self.cmd_seq
+
+    def _descriptor_record(self, line):
+        self._term("rx", "D", line.text, line)
+        desc, problem = self.assembler.feed(line.text, line.fields)
+        if problem:
+            self._descriptor_retry(problem)
+        elif desc:
+            self._apply_descriptor(desc)
+
+    def _descriptor_retry(self, problem: str):
+        if self.desc_tries < DESC_TRIES:
+            self.note("warn", f"descriptor {problem}; asking again")
+            self.request_descriptor()
+        else:
+            self.desc_state = "failed"
+            self.desc_deadline = time.monotonic() + DESC_RETRY_S
+            self.changed = True
+            self.note("err", f"descriptor {problem} ({self.desc_tries} tries); "
+                             f"trying again every {DESC_RETRY_S:.0f} s")
+
+    def _apply_descriptor(self, desc: dict):
+        same = self.descriptor is not None and self.descriptor["crc"] == desc["crc"]
+        self.descriptor = desc
+        self.desc_state = "ok"
+        self.desc_deadline = None
+        self.changed = True
+        for iid, item in desc["items"].items():
+            if item["kind"] in ("CH", "SP"):
+                ch = {k: v for k, v in item.items()}
+                ch["source"] = "D"
+                self.channels[iid] = ch
+                self.samples.setdefault(iid, deque(maxlen=SAMPLE_HISTORY_MAX))
+        for w in desc["warnings"]:
+            self.note("warn", f"descriptor: {w}")
+        if not same:
+            n = len(desc["items"])
+            self.note("ok", f"descriptor: {desc['name']} {desc['fw']}, {n} items (#{desc['crc']})")
 
     # ------------------------------------------------------------------ send
     def send_command(self, text: str) -> bool:
@@ -256,6 +338,14 @@ class Session:
                 self.stats["timeouts"] += 1
                 self.note("err", f"#{seq} ({p['text']}) was never acknowledged")
 
+        # A DESC that was ACKed (or never answered) but whose END never came.
+        if self.desc_state in ("asked", "receiving") and self.desc_deadline and t > self.desc_deadline:
+            self.assembler = Assembler()
+            if self.connected:
+                self._descriptor_retry("timed out")
+        elif self.desc_state == "failed" and self.connected and t > self.desc_deadline:
+            self.request_descriptor()   # slow retry
+
         oldest = _now_ms() - SAMPLE_HISTORY_MS
         for hist in self.samples.values():
             while hist and hist[0][0] < oldest:
@@ -288,6 +378,9 @@ class Session:
             "sid": self.sid, "transport": self.transport, "label": self.label,
             "connected": self.connected, "peer": self.peer, "framed": self.framed,
             "started_at": self.started_at,
+            "desc_state": self.desc_state,
+            "descriptor": self.descriptor,
+            "states": self.states,
             "stats": dict(self.stats, pending=len(self.pending),
                           idle_s=None if self.last_rx is None else round(time.monotonic() - self.last_rx, 1)),
             "channels": self.channels,
