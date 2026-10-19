@@ -5,7 +5,12 @@ A Session outlives its connections. The ESP32 drops and re-opens TCP silently, s
 counted as lost records, exactly like pc/lung_logger.py.
 
 Transports only call attach() / feed() / detach(). The Hub calls tick() a few times per
-second and drains the outbox (terminal lines, values, state changes) to the browser.
+second and drains the outbox (terminal lines, samples, state changes) to the browser.
+
+Sample times: a framed record carries the STM32's own clock (ms since boot), which is far
+steadier than the moment its line happened to arrive (Wi-Fi delivers in bursts). We map it
+onto PC time with an offset = the smallest (arrival - ms) seen, i.e. the least-delayed
+record, so plots stay smooth. Unframed text has no device clock: it uses arrival time.
 """
 
 import time
@@ -18,6 +23,9 @@ PING_PERIOD_S = 5.0     # must be well under the STM32's HEARTBEAT_TIMEOUT_MS (1
 ACK_TIMEOUT_S = 2.0     # resend a command if no ACK/NAK within this long
 MAX_RESENDS = 2
 HISTORY = 500           # terminal lines kept for a browser tab that opens later
+SAMPLE_HISTORY_MS = 10 * 60 * 1000   # samples kept per channel, for plots in a newly opened tab
+SAMPLE_HISTORY_MAX = 100_000         # ...but never more than this many (500 Hz = 200 s)
+CLOCK_DRIFT = 0.001     # how fast the clock offset may creep up (crystals drift ~50 ppm)
 
 
 def _now_ms() -> int:
@@ -42,7 +50,10 @@ class Session:
         self.last_ping = 0.0
         self.last_rx = None             # monotonic time of the last line of any kind
         self.channels = {}              # id -> {"label", "source"}
-        self.values = {}                # id -> latest value, not yet sent to the browser
+        self.samples = {}               # id -> deque of (t_ms, value), last SAMPLE_HISTORY_MS
+        self.fresh = {}                 # id -> [(t_ms, value), ...] not yet sent to the browser
+        self.clock = None               # PC ms minus device ms, see the module docstring
+        self.started_at = None          # PC ms of the first connect: zero of "seconds since connect"
         self.history = deque(maxlen=HISTORY)
         self.outbox = []                # terminal items not yet sent to the browser
         self.changed = True             # summary changed since last broadcast
@@ -62,6 +73,8 @@ class Session:
         if old is not None and old is not conn:
             old.close()
         self.peer = peer
+        if self.started_at is None:
+            self.started_at = _now_ms()
         self.splitter = LineSplitter()
         self.stats["connects"] += 1
         self.changed = True
@@ -125,10 +138,23 @@ class Session:
                 self.note("warn", f"GAP: {missing} record(s) never arrived (#{last} -> #{seq})")
             elif seq <= last:
                 self.stats["restarts"] += 1
+                self.clock = None       # its ms counter restarted too
                 self.note("warn", f"device restarted (seq #{last} -> #{seq})")
         self.last_seq = seq
 
+    def _sample_time(self, line=None) -> int:
+        now = _now_ms()
+        if line is None or line.ms < 0:
+            return now
+        est = now - line.ms             # offset for this record; delays only ever make it bigger
+        if self.clock is None or est < self.clock:
+            self.clock = est
+        else:
+            self.clock += (est - self.clock) * CLOCK_DRIFT
+        return round(self.clock + line.ms)
+
     def _telemetry(self, line):
+        t = self._sample_time(line)
         f = line.fields
         for i in range(0, len(f) - 1, 2):
             cid = f[i]
@@ -136,20 +162,26 @@ class Session:
                 value = float(f[i + 1])
             except ValueError:
                 continue
-            self._value(cid, cid, value, "T")
+            self._value(cid, cid, value, "T", t)
         self._term("rx", "T", line.text, line)
 
     def _text(self, text: str, kind: str, line=None):
         values, is_error = compat.parse_text(text)
+        t = self._sample_time(line) if values else 0
         for cid, label, value in values:
-            self._value(cid, label, value, "compat")
+            self._value(cid, label, value, "compat", t)
         self._term("rx", kind, text, line, level="err" if is_error else "")
 
-    def _value(self, cid: str, label: str, value: float, source: str):
+    def _value(self, cid: str, label: str, value: float, source: str, t: int):
         if cid not in self.channels:
             self.channels[cid] = {"label": label, "source": source}
+            self.samples[cid] = deque(maxlen=SAMPLE_HISTORY_MAX)
             self.changed = True
-        self.values[cid] = value
+        hist = self.samples[cid]
+        if hist and t < hist[-1][0]:
+            t = hist[-1][0]             # plots need time to move forward
+        hist.append((t, value))
+        self.fresh.setdefault(cid, []).append((t, value))
 
     def _reply(self, line):
         f = line.fields
@@ -224,6 +256,11 @@ class Session:
                 self.stats["timeouts"] += 1
                 self.note("err", f"#{seq} ({p['text']}) was never acknowledged")
 
+        oldest = _now_ms() - SAMPLE_HISTORY_MS
+        for hist in self.samples.values():
+            while hist and hist[0][0] < oldest:
+                hist.popleft()
+
         if t - self._rate_t >= 1.0:
             rate = round(self._rate_count / (t - self._rate_t), 1)
             if rate != self.stats["rate"]:
@@ -250,6 +287,7 @@ class Session:
         return {
             "sid": self.sid, "transport": self.transport, "label": self.label,
             "connected": self.connected, "peer": self.peer, "framed": self.framed,
+            "started_at": self.started_at,
             "stats": dict(self.stats, pending=len(self.pending),
                           idle_s=None if self.last_rx is None else round(time.monotonic() - self.last_rx, 1)),
             "channels": self.channels,

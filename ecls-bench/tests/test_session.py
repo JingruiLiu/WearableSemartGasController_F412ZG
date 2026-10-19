@@ -27,12 +27,15 @@ class SessionTest(unittest.TestCase):
         self.conn = FakeConn()
         self.s.attach(self.conn, "1.2.3.4")
 
+    def latest(self):
+        return {cid: pts[-1][1] for cid, pts in self.s.fresh.items()}
+
     def kinds(self):
         return [(i["kind"], i["text"]) for i in self.s.history]
 
     def test_telemetry_makes_channels_and_values(self):
         self.s.feed(rec(0, "T,FLOW,4500,SWEEP,1.5"))
-        self.assertEqual(self.s.values, {"FLOW": 4500.0, "SWEEP": 1.5})
+        self.assertEqual(self.latest(), {"FLOW": 4500.0, "SWEEP": 1.5})
         self.assertEqual(self.s.channels["FLOW"]["source"], "T")
         self.assertTrue(self.s.framed)
 
@@ -56,13 +59,13 @@ class SessionTest(unittest.TestCase):
         self.s.on_line("CO2 Error: 3")
         self.assertEqual(self.s.stats["corrupt"], 1)
         self.assertEqual(self.s.stats["text"], 2)
-        self.assertEqual(self.s.values, {"current_flow": 1.5})
+        self.assertEqual(self.latest(), {"current_flow": 1.5})
         self.assertEqual(self.s.history[-1]["level"], "err")
         self.assertFalse(self.s.framed)
 
     def test_L_records_go_through_compat(self):
         self.s.feed(rec(0, "L,Gas: 4.2 - Temperature: 25.0"))
-        self.assertEqual(self.s.values, {"gas": 4.2, "temperature": 25.0})
+        self.assertEqual(self.latest(), {"gas": 4.2, "temperature": 25.0})
         self.assertEqual(self.s.stats["records"], 1)
 
     def test_command_ack_and_nak(self):
@@ -97,6 +100,30 @@ class SessionTest(unittest.TestCase):
         self.s.feed(rec(1, f"ACK,{self.s.cmd_seq},PONG"))
         self.assertIsNotNone(self.s.stats["rtt_ms"])
         self.assertEqual(self.s.stats["acks"], 0)      # heartbeats aren't counted as commands
+
+    def test_device_clock_smooths_bursty_arrival(self):
+        # One on-time record sets the clock; later records 100 ms apart on the device clock
+        # arrive late in one burst (Wi-Fi). Plot times keep the device spacing.
+        pc = {"now": 50_000}
+        real = session_mod._now_ms
+        session_mod._now_ms = lambda: pc["now"]
+        try:
+            self.s.on_line(frame("0,1000,T,A,0").decode().strip())
+            pc["now"] += 900                                 # burst arrives 900 ms later
+            for seq in range(1, 5):
+                self.s.on_line(frame(f"{seq},{1000 + seq * 100},T,A,{seq}").decode().strip())
+        finally:
+            session_mod._now_ms = real
+        times = [t for t, _ in self.s.samples["A"]]
+        for a, b in zip(times, times[1:]):
+            self.assertAlmostEqual(b - a, 100, delta=1)
+
+    def test_restart_resets_device_clock(self):
+        self.s.feed(rec(5, "T,A,1"))
+        self.s.feed(rec(0, "T,A,2"))       # seq and ms both start over
+        self.assertIsNotNone(self.s.clock)
+        t1, t2 = (t for t, _ in self.s.samples["A"])
+        self.assertLessEqual(t1, t2)
 
     def test_old_connection_detach_is_ignored(self):
         new = FakeConn()

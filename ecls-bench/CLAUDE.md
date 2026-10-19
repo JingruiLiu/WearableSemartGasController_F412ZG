@@ -31,7 +31,9 @@ commands; the long-term goal is a universal, self-describing lab data platform
   2026-10-19. Lab firmware should only gain the AT link (framed printf); the PC compat
   adapter handles its existing output.
 - ECLS-Remote M0 (skeleton) + M1 (TCP :3333 + USB serial, Phase 5 framing, terminal, link stats,
-  compat adapter) built 2026-10-19; M1 awaiting user test (sim + real hardware). Code: ecls_remote/
+  compat adapter) built and committed 2026-10-19. M3 (Synex-like screen: tiles left, plots
+  centre with target overlay, terminal/links in bottom drawer) built, not yet committed or
+  user-tested. Next: M2 descriptor, then M5 controls. Code: ecls_remote/
   Run: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .`

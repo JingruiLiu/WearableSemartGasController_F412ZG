@@ -67,12 +67,15 @@ class Device:
                       f"P_ART,{120 + 15 * math.sin(t * 7):.1f}")
             return
         # Lab firmware style: one line per tick, cycling through what its main loop prints.
+        # The flow setpoint steps every 20 s; the measured flow chases it with some noise.
+        sp = (1.5, 2.5, 1.0)[int(t // 20) % 3]
+        self.flow = getattr(self, "flow", sp) + (sp - getattr(self, "flow", sp)) * 0.15
         lines = [
             "------------------------Report_Before_Lung------------------------",
             f"[Current temperature: {24 + math.sin(t / 10):.6f}][Current relative humidity: {40 + 3 * math.sin(t / 7):.6f}]",
             f"Gas: {4.2 + 0.3 * math.sin(t / 5):.6f} - Temperature: {25 + 0.5 * math.sin(t / 9):.6f}",
             f"{31.5 + 2 * math.sin(t / 5):.6f}",
-            f"[Plot][Current Flow: {1.5 + 0.2 * math.sin(t):.3f}] [Flow Setpoint: 1.500] ",
+            f"[Plot][Current Flow: {self.flow + random.gauss(0, 0.05):.3f}] [Flow Setpoint: {sp:.3f}] ",
             f"[flow_P = {0.1 * math.sin(t):.3f}][flow_I = {0.02:.3f}][flow_D = {0.001:.3f}] ",
             f"[PWMout = {500 + 50 * math.sin(t):.6f}] ",
         ]

@@ -1,9 +1,10 @@
-// Page entry point: wires the server link to the panels.
+// Page entry point: wires the server link to the dashboard, the drawer and its panels.
 
+import { Dashboard } from "./dashboard.js";
 import { renderLinks } from "./links.js";
+import { Store } from "./store.js";
 import { Terminal } from "./terminal.js";
 import { initTheme } from "./theme.js";
-import { ValuesTable } from "./values.js";
 import { ServerLink } from "./ws.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,8 +12,13 @@ const $ = (id) => document.getElementById(id);
 initTheme($("theme-btn"));
 
 const link = new ServerLink();
+const store = new Store();
 const term = new Terminal($("term"), { autoscroll: $("autoscroll") });
-const values = new ValuesTable($("values"), $("values-empty"));
+const dashboard = new Dashboard({
+  tiles: $("tiles"), plots: $("plots"), empty: $("empty"),
+  diagSection: $("diag-section"), diagCount: $("diag-count"), diagTiles: $("diag-tiles"), diagPlots: $("diag-plots"),
+  window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
+}, store);
 let sessions = [];
 let tcp = null;
 
@@ -27,30 +33,41 @@ link.onState((state) => {
 link.on("hello", (msg) => {
   // Fresh start (also after the server restarted): drop what the old server sent.
   term.clear();
+  store.clear();
   tcp = msg.tcp;
   $("server-info").textContent = `server: ECLS-Remote ${msg.version}`;
   $("tcp-info").textContent = tcp.port ? `device link: TCP port ${tcp.port}, PC_HOST = ${tcp.ip}` : "device link: TCP off";
 });
 
 link.on("term", (msg) => term.add(msg.sid, msg.items, shortName(msg.sid)));
+link.on("samples", (msg) => store.add(msg.sid, msg.data));
 
 // Short tag for terminal lines: "WiFi", or the last part of the serial port name.
 function shortName(sid) {
   return sid === "tcp" ? "WiFi" : sid.replace(/^serial:/, "").split(/[\\/]/).pop().replace(/^(cu|tty)\./, "");
 }
-link.on("values", (msg) => values.update(msg.sid, msg.values));
 
 link.on("sessions", (msg) => {
   sessions = msg.list;
+  dashboard.setSessions(sessions);
   renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }));
-  values.setSessions(sessions);
   const live = sessions.filter((s) => s.connected);
   $("device").textContent = live.length ? live.map((s) => s.label).join(", ") : "No device";
+  $("link-summary").textContent = sessions.map(summaryText).join("   ·   ");
   fillSelect($("term-filter-sid"), [["", "All links"], ...sessions.map((s) => [s.sid, s.label])]);
   const before = $("send-sid").value;
   fillSelect($("send-sid"), live.map((s) => [s.sid, s.label]));
   if ($("send-sid").value !== before) suggestRaw();
 });
+
+// Link health in one line, visible even when the drawer is collapsed.
+function summaryText(s) {
+  if (!s.connected) return `${shortName(s.sid)}: offline`;
+  const st = s.stats;
+  const rate = s.framed ? `${st.rate.toFixed(0)} rec/s` : `${st.text} lines`;
+  const problems = [st.lost && `${st.lost} lost`, st.corrupt && `${st.corrupt} corrupt`].filter(Boolean).join(", ");
+  return `${shortName(s.sid)}: ${rate}${problems ? ", " + problems : ""}`;
+}
 
 // The port box is a text input with suggestions: pick a detected port, or type any path
 // (e.g. the simulator's /dev/ttys003, or socket://host:port).
@@ -68,6 +85,31 @@ function fillSelect(sel, options) {
   sel.replaceChildren(...options.map(([v, t]) => new Option(t, v)));
   if (options.some(([v]) => v === keep)) sel.value = keep;
 }
+
+// ----------------------------------------------------------------- drawer
+// Tab and open/closed state are remembered per browser.
+const DRAWER_KEY = "ecls-remote.drawer";
+function loadDrawer() {
+  try { return JSON.parse(localStorage.getItem(DRAWER_KEY)) || {}; } catch { return {}; }
+}
+function saveDrawer(state) {
+  try { localStorage.setItem(DRAWER_KEY, JSON.stringify(state)); } catch { /* not remembered */ }
+}
+const drawerState = { open: true, tab: "term", ...loadDrawer() };
+function applyDrawer() {
+  $("drawer").dataset.open = String(drawerState.open);
+  $("drawer-toggle").setAttribute("aria-label", drawerState.open ? "Collapse drawer" : "Expand drawer");
+  document.querySelectorAll(".drawer .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === drawerState.tab)));
+  document.querySelectorAll(".drawer-panel").forEach((p) => { p.hidden = p.dataset.panel !== drawerState.tab; });
+  saveDrawer(drawerState);
+}
+document.querySelectorAll(".drawer .tab").forEach((t) => t.addEventListener("click", () => {
+  drawerState.tab = t.dataset.tab;
+  drawerState.open = true;
+  applyDrawer();
+}));
+$("drawer-toggle").addEventListener("click", () => { drawerState.open = !drawerState.open; applyDrawer(); });
+applyDrawer();
 
 // ---------------------------------------------------------------- serial
 $("serial-refresh").addEventListener("click", () => link.send({ type: "list_ports" }));
@@ -110,3 +152,6 @@ $("send-text").addEventListener("keydown", (e) => {
   histPos = Math.max(0, Math.min(history.length, histPos + (e.key === "ArrowUp" ? -1 : 1)));
   $("send-text").value = history[histPos] ?? "";
 });
+
+// For poking around in the browser's developer console: ecls.store, ecls.dashboard.
+window.ecls = { store, dashboard, link };

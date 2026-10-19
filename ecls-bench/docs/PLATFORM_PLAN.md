@@ -21,6 +21,9 @@ modular: any device that describes itself gets a working screen with no PC-side 
 | Who builds | Claude builds each milestone and explains it; I test/review |
 | Name | **ECLS-Remote** (package `ecls_remote`: `python -m ecls_remote`; hyphens are not allowed in Python module names) |
 | Lab firmware | Must need minimal changes: only add the AT/ESP32 link (Phase 1-5 state machine + framing) and route `printf` through it. Existing printf lines stay as they are |
+| Screen | Synex-like: controls + bar tiles left, plots centre (target + measured in one plot), terminal/links in a bottom drawer, gauges later. Plot x axis switchable: seconds since connect / clock time |
+| Rate (update) | Real rate unknown: plots built for up to ~500 Hz (min/max decimation per pixel); binary mode is the next step if more is needed |
+| Order | M3 (plots + tiles) -> M2 (descriptor) -> M5 (controls) -> M6 gauges / M4 layout |
 | Compat | Compat adapter in M1: auto-detects `Label: number` pairs (e.g. `[Plot][Current Flow: %.3f]`) as channels, no PC-side config; all other lines go to the terminal. Descriptor is optional and can be adopted gradually |
 
 ## Stack (proposed defaults)
@@ -86,6 +89,9 @@ M1 transports + framing (TCP server, serial), terminal panel, link stats, compat
    Built 2026-10-19 (plus device simulator `python -m ecls_remote.sim` and tests/).
 M2 descriptor: spec + STM32 paste-in DESC code + channel list in UI.
 M3 auto dashboard: value tiles + live plots with setpoint overlay.
+   Built 2026-10-19: uPlot (vendored), min/max decimation, device-clock timestamps, 10 min
+   history replay, name-based target pairing (Setpoint/target/SP, t-prefix) and diagnostics
+   split (PID terms, PWM, ADC) until the descriptor replaces these guesses.
 M4 layout editing, saved per device.
 M5 controls + safety (Arm, sliders/number boxes, modes, toggles, pending/ACK/NAK, command log) + STM32 side.
 M6 gauges.  M7 recording + replay.  M8 polish, Mac+Windows pass, "add a device / widget" guide.

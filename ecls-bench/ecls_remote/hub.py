@@ -1,6 +1,6 @@
 """The Hub connects device sessions to browser tabs.
 
-    transports --bytes--> Session --(outbox, values, summary)--> Hub --JSON--> browser tabs
+    transports --bytes--> Session --(outbox, samples, summary)--> Hub --JSON--> browser tabs
     browser tabs --JSON (send, serial_open, ...)--> Hub --> Session --> transport
 
 Everything runs on the single asyncio loop thread, so no locks are needed.
@@ -19,6 +19,11 @@ from .transports.tcp import TcpServer, local_ip
 
 FLUSH_S = 0.1           # batch terminal lines + values to the browser this often
 SUMMARY_S = 1.0         # resend link stats at least this often
+
+
+def _columns(points) -> list:
+    """[(t, v), ...] -> [[t, ...], [v, ...]]: the column layout uPlot draws from directly."""
+    return [[p[0] for p in points], [p[1] for p in points]]
 
 
 class Hub:
@@ -81,6 +86,14 @@ class Hub:
             past = list(s.history)[:max(0, len(s.history) - len(s.outbox))]
             if past:
                 await self._send(ws, {"type": "term", "sid": s.sid, "items": past, "replay": True})
+            # Same for samples: everything kept, minus what is still waiting in s.fresh.
+            data = {}
+            for cid, hist in s.samples.items():
+                keep = len(hist) - len(s.fresh.get(cid, ()))
+                if keep > 0:
+                    data[cid] = _columns(list(hist)[:keep])
+            if data:
+                await self._send(ws, {"type": "samples", "sid": s.sid, "data": data, "replay": True})
         await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
 
     def remove_client(self, ws):
@@ -96,9 +109,10 @@ class Hub:
                 if s.outbox:
                     items, s.outbox = s.outbox, []
                     await self.broadcast({"type": "term", "sid": s.sid, "items": items})
-                if s.values:
-                    values, s.values = s.values, {}
-                    await self.broadcast({"type": "values", "sid": s.sid, "values": values})
+                if s.fresh:
+                    fresh, s.fresh = s.fresh, {}
+                    data = {cid: _columns(pts) for cid, pts in fresh.items()}
+                    await self.broadcast({"type": "samples", "sid": s.sid, "data": data})
                 changed |= s.changed
                 s.changed = False
             t = time.monotonic()

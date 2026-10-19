@@ -1,5 +1,7 @@
 // Dark/light theme. With no saved choice the page follows the OS setting;
 // clicking the button saves an explicit choice (per browser, in localStorage).
+// Every change fires a "themechange" event on window: canvas-drawn widgets (plots) read
+// their colours once, so they listen for it and redraw.
 
 const KEY = "ecls-remote.theme";
 const root = document.documentElement;
@@ -15,12 +17,13 @@ export function currentTheme() {
 export function initTheme(button) {
   // The button shows what you will switch TO.
   const render = () => { button.innerHTML = currentTheme() === "dark" ? SUN : MOON; };
+  const changed = () => { render(); window.dispatchEvent(new Event("themechange")); };
   button.addEventListener("click", () => {
     const next = currentTheme() === "dark" ? "light" : "dark";
     root.dataset.theme = next;
     try { localStorage.setItem(KEY, next); } catch (e) { /* private window: just don't remember */ }
-    render();
+    changed();
   });
-  darkQuery.addEventListener("change", render);   // OS theme changed while open
+  darkQuery.addEventListener("change", changed);  // OS theme changed while open
   render();
 }

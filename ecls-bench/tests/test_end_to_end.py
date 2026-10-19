@@ -64,7 +64,7 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
 
     async def test_phase5_device_over_tcp(self):
         self.sim("--rate", "20")
-        await self.wait_for(lambda m: m["type"] == "values" and "FLOW" in m["values"])
+        await self.wait_for(lambda m: m["type"] == "samples" and "FLOW" in m["data"])
         await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,FLOW,4500"})
         await self.wait_for(self.term_has("tcp", "(SET,FLOW,4500) FLOW=4500"))
         await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,FLOW,99999"})
@@ -75,10 +75,24 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         await self.wait_for(lambda m: m["type"] == "sessions" and
                             any(s["sid"] == "tcp" and s["stats"]["rtt_ms"] is not None for s in m["list"]), 8)
 
+    async def test_new_tab_gets_plot_history(self):
+        self.sim("--rate", "50")
+        await self.wait_for(lambda m: m["type"] == "samples" and "FLOW" in m["data"])
+        await asyncio.sleep(1)
+        async with self.http.ws_connect(f"http://127.0.0.1:{self.ui_port}/ws") as late:
+            while True:
+                m = json.loads((await late.receive(timeout=5)).data)
+                if m["type"] == "samples":
+                    break
+            self.assertTrue(m.get("replay"))
+            ts, vs = m["data"]["FLOW"]
+            self.assertGreater(len(ts), 30)                     # about a second of 50 Hz history
+            self.assertEqual(ts, sorted(ts))                    # plots need time to move forward
+
     async def test_lab_firmware_framed_as_L(self):
         self.sim("--style", "lab", "--rate", "30")
-        m = await self.wait_for(lambda m: m["type"] == "values" and "current_flow" in m["values"])
-        self.assertAlmostEqual(m["values"]["current_flow"], 1.5, delta=0.3)
+        m = await self.wait_for(lambda m: m["type"] == "samples" and "current_flow" in m["data"])
+        self.assertAlmostEqual(m["data"]["current_flow"][1][-1], 1.5, delta=0.3)
         await self.wait_for(self.term_has("tcp", "Report_Before_Lung"))
 
     async def test_lossy_link_is_counted(self):
@@ -94,7 +108,7 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         port = p.stdout.readline().split()[3]          # "Serial port ready: /dev/ttys003 ..."
         await self.ws.send_json({"type": "serial_open", "port": port, "baud": 115200})
         sid = f"serial:{port}"
-        await self.wait_for(lambda m: m["type"] == "values" and m["sid"] == sid and "gas" in m["values"])
+        await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "gas" in m["data"])
         await self.ws.send_json({"type": "send", "sid": sid, "text": "start", "raw": True})
         await self.wait_for(self.term_has(sid, "echo: start"))
         await self.ws.send_json({"type": "serial_close", "sid": sid})
