@@ -1,5 +1,5 @@
-// Value tiles (the left column): the latest value of each measured channel, its target,
-// and a bar showing where the value sits in its range.
+// Value tile: the latest value of one channel, its target, and a bar showing where the value
+// sits in its range. One tile per channel; the workspace places them (M4).
 //
 // The bar needs a real range (min/max), which only a descriptor can give (M2): without one
 // the tile shows no bar rather than a misleading auto-scaled one.
@@ -12,63 +12,61 @@ export function fmt(v) {
   return String(Number(v.toPrecision(5)));
 }
 
-export class Tiles {
-  constructor(el, store) {
-    this.el = el;
+export class Tile {
+  // entry: { key, ch, target }; compact: smaller number (diagnostics)
+  constructor(container, entry, color, store, { compact = false } = {}) {
+    this.g = entry;
     this.store = store;
-    this.tiles = [];
-  }
-
-  // entries: [{ key, ch, target }], one per tile; colors: key -> CSS color.
-  build(entries, colors, { compact = false } = {}) {
-    this.el.replaceChildren();
-    this.tiles = entries.map((g) => {
-      const tile = document.createElement("div");
-      tile.className = `tile${compact ? " compact" : ""}`;
-      tile.innerHTML =
-        '<div class="tile-head"><span class="swatch"></span><span class="tile-label"></span></div>' +
-        '<div class="tile-value"><span class="num">–</span> <span class="unit"></span></div>' +
-        '<div class="tile-target" hidden>target <span class="num"></span></div>' +
-        '<div class="tile-bar" hidden><div class="fill"></div><div class="mark"></div></div>';
-      tile.querySelector(".swatch").style.background = colors.get(g.key);
-      tile.querySelector(".tile-label").textContent = g.ch.label;
-      tile.querySelector(".unit").textContent = g.ch.unit || "";
-      this.el.appendChild(tile);
-      return {
-        g, tile,
-        value: tile.querySelector(".tile-value .num"),
-        target: tile.querySelector(".tile-target"),
-        targetNum: tile.querySelector(".tile-target .num"),
-        bar: tile.querySelector(".tile-bar"),
-      };
-    });
+    const tile = document.createElement("div");
+    tile.className = `tile${compact ? " compact" : ""}`;
+    tile.innerHTML =
+      '<div class="tile-head"><span class="swatch"></span><span class="tile-label"></span></div>' +
+      '<div class="tile-value"><span class="num">–</span> <span class="unit"></span></div>' +
+      '<div class="tile-target" hidden>target <span class="num"></span></div>' +
+      '<div class="tile-bar" hidden><div class="fill"></div><div class="mark"></div></div>';
+    tile.querySelector(".swatch").style.background = color;
+    tile.querySelector(".tile-label").textContent = entry.ch.label;
+    tile.querySelector(".unit").textContent = entry.ch.unit || "";
+    // Whether there is a target line and a range bar is known now, from the channel: show them
+    // from the start (empty until values arrive) so the tile never changes size later. A tile
+    // that grows shoves its neighbours around in the layout.
+    const m = entry.ch;
+    this.hasRange = Number.isFinite(m.min) && Number.isFinite(m.max) && m.max > m.min;
+    tile.querySelector(".tile-target").hidden = !entry.target;
+    tile.querySelector(".tile-bar").hidden = !this.hasRange;
+    container.appendChild(tile);
+    this.el = tile;
+    this.value = tile.querySelector(".tile-value .num");
+    this.target = tile.querySelector(".tile-target");
+    this.targetNum = tile.querySelector(".tile-target .num");
+    this.bar = tile.querySelector(".tile-bar");
+    this.update();
   }
 
   update() {
-    const now = Date.now();
-    for (const t of this.tiles) {
-      const m = t.g.ch;
-      const last = this.store.latest(m.sid, m.id);
-      t.value.textContent = fmt(last && last.v);
-      t.tile.classList.toggle("stale", !last || now - last.t > STALE_MS);
+    const m = this.g.ch;
+    const last = this.store.latest(m.sid, m.id);
+    this.value.textContent = fmt(last && last.v);
+    this.el.classList.toggle("stale", !last || Date.now() - last.t > STALE_MS);
 
-      let tv = null;
-      if (t.g.target) {
-        const lt = this.store.latest(t.g.target.sid, t.g.target.id);
-        tv = lt && lt.v;
-        t.target.hidden = false;
-        t.targetNum.textContent = `${fmt(tv)}${t.g.target.unit ? " " + t.g.target.unit : ""}`;
-      }
-
-      const lo = m.min, hi = m.max;
-      if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo && last) {
-        const pos = (x) => `${Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100))}%`;
-        t.bar.hidden = false;
-        t.bar.querySelector(".fill").style.width = pos(last.v);
-        const mark = t.bar.querySelector(".mark");
-        mark.hidden = tv === null;
-        if (tv !== null) mark.style.left = pos(tv);
-      }
+    let tv = null;
+    if (this.g.target) {
+      const lt = this.store.latest(this.g.target.sid, this.g.target.id);
+      tv = lt && lt.v;
+      this.targetNum.textContent = `${fmt(tv)}${this.g.target.unit ? " " + this.g.target.unit : ""}`;
     }
+
+    const lo = m.min, hi = m.max;
+    if (this.hasRange && last) {
+      const pos = (x) => `${Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100))}%`;
+      this.bar.querySelector(".fill").style.width = pos(last.v);
+      const mark = this.bar.querySelector(".mark");
+      mark.hidden = tv === null;
+      if (tv !== null) mark.style.left = pos(tv);
+    }
+  }
+
+  destroy() {
+    this.el.remove();
   }
 }

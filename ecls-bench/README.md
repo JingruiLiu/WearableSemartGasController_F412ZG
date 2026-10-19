@@ -1,0 +1,148 @@
+# ECLS-Remote v1.0.0
+
+A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
+controls, a terminal, recording and replay, in a web browser. It runs on the lab PC; nothing
+is installed on the board beyond what it already does.
+
+**Today it works over USB** with Rui's ECLS firmware exactly as it is: plug in the Nucleo,
+pick the port, and its printf output becomes plots and tiles; its commands
+(`[SetEGCO2]40`, ...) become controls. The Wi-Fi link (ESP32) is designed and tested on the PC,
+but not yet on the board: see [Wi-Fi: what's left](#wi-fi-whats-left).
+
+Prototype for bench work only. Not a medical device.
+
+---
+
+## 1. Install (once per PC)
+
+Needs Python 3.10 or newer ([python.org](https://www.python.org/downloads/); on Windows tick
+"Add python.exe to PATH" in the installer). In a terminal, in this folder (`ecls-bench`):
+
+**macOS**
+```
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+**Windows** (PowerShell or cmd)
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+```
+
+## 2. Start it
+
+**macOS:** `.venv/bin/python -m ecls_remote`
+**Windows:** `.venv\Scripts\python -m ecls_remote`
+
+A browser tab opens at `http://localhost:8750/`. Leave the terminal open; Ctrl+C stops it.
+Options: `--port 8751` (if 8750 is taken), `--no-browser`, `--tcp-port 0` (no Wi-Fi listener).
+
+## 3. Use it with Rui's firmware over USB
+
+1. Flash Rui's firmware as usual (no changes needed) and connect the Nucleo's **ST-LINK USB**
+   port (the one CubeIDE uses) to the PC.
+2. Close anything else using that port (CubeIDE's serial console, PuTTY, screen...): a port can
+   only be open in one program at a time.
+3. In ECLS-Remote, open the drawer at the bottom (arrow on the right) and go to **Links**.
+   Under **USB serial**, pick the port and press **Connect** (baud **115200**):
+   - macOS: `/dev/cu.usbmodem…`
+   - Windows: `COM3`, `COM4`... (Device Manager > Ports shows "STMicroelectronics STLink Virtual COM Port")
+4. Within a second the screen fills by itself:
+   - **Plots and tiles** for every `Label: number` it prints (`[Plot][Current Flow: 1.23]`,
+     `Gas: … - Temperature: …`, `[Blower M2 Sweep is 512]`, ...). Current Flow is drawn with
+     Flow Setpoint as its dashed target. PID terms, PWM etc. go to the **Diagnostics** tab.
+   - Warning/error lines (`[Sensor Warning: …]`, `CO2 Error: 3`) appear amber/red in the
+     **Terminal**, never as plot data.
+   - **Controls** for his commands (it recognises his firmware from its output):
+     tEGCO2, Manual sweep, Sweep back to AUTO, Flow PID gains.
+5. To change something: press **Arm** (top right; it locks again after 60 s without use), set the
+   value, press **Set**. It says "confirmed" only when his firmware prints its reply
+   (`Target EGCO2 = 42.000 mmHg`). Big changes, and changes while the current value is unknown,
+   ask first. Every attempt is listed in the **Commands** tab and in `logs/commands-<date>.csv`.
+
+   > ⚠️ His firmware doesn't range-check its inputs, so the limits in
+   > `ecls_remote/profiles/rui_ecls.json` are the only guard. Sweep (0.7–20 LPM) comes from his
+   > `control.h`; **tEGCO2 (20–60 mmHg) and the PID gain limits are placeholders: confirm them
+   > with Rui** before relying on them. Those controls say "Limits not yet confirmed".
+
+6. You can also type his commands directly in the **Terminal** tab (tick **raw**):
+   `[SetEGCO2]40`, `[SetSweep]4`, `[PID]1.2 0.1 0`, `[AutoSweep]`. The terminal does not
+   ask for Arm or check ranges: it is an engineering tool.
+
+### Recording and replay
+
+- **Record** (top right) starts a recording; name it if you like. While recording, a note box
+  appears in the toolbar: notes are timestamped and drawn as N1, N2… markers on the plots.
+- Each recording is a folder in `recordings/`: `samples.csv` (every value), `samples_wide.csv`
+  (one column per channel, for Excel), `events.csv` (notes, commands, warnings), `session.json`.
+- **Recordings** tab (drawer) > **Replay** shows it again on the same screen, with play, speed
+  and a time slider. Controls are disabled during replay.
+
+### Arranging the screen
+
+**Edit layout** (toolbar): drag and resize widgets, remove (x) and re-add them, add workspaces
+(tabs). **Done** freezes it again. It is saved for that device in `layouts/`. **Reset layout**
+goes back to the automatic one.
+
+### Without hardware
+
+Simulators, in a second terminal:
+```
+.venv/bin/python -m ecls_remote.sim --style ecls              # bench with a descriptor, over "Wi-Fi"
+.venv/bin/python -m ecls_remote.sim --style lab --unframed --pty   # Rui's firmware on a fake USB port (macOS)
+```
+(Windows: `.venv\Scripts\python`; `--pty` is macOS/Linux only.)
+
+---
+
+## Wi-Fi: what's left
+
+The ESP32 Wi-Fi link is written and tested on the PC (against a simulated ESP32 and a copy of
+Rui's main loop, `tests/test_rui_link.py`), but has **not run on the board yet**. Steps, in order:
+
+1. **Add the link to Rui's firmware**, following [docs/RUI_INTEGRATION.md](docs/RUI_INTEGRATION.md):
+   - CubeMX: enable USART6 (PG14 TX / PG9 RX, 115200, global interrupt) and PD4 as `ESP_RST`
+     (output, open drain, high), the same as `firmware/tcp_ex1`.
+   - Paste the segments from `firmware/rui_link/rui_link_snippets.c` into his `main.c` and
+     `usart.c` (marked USER CODE sections; his own code changes in 4 small places).
+   - Put the Wi-Fi name, password and the PC's address (shown in ECLS-Remote's footer as
+     `PC_HOST = …`) in segment R-C.
+2. **Run the 7-point bench checklist** at the end of RUI_INTEGRATION.md: link comes up, plots
+   appear on the **Wi-Fi** card, `[SetEGCO2]42` round trip, heartbeat recovery when ECLS-Remote
+   is closed, hotspot off/on, Nucleo reset.
+3. **On Windows**, allow ECLS-Remote through the firewall the first time (private networks),
+   or the ESP32 can't connect to port 3333.
+4. **Confirm the control limits with Rui** (tEGCO2, PID gains) in `profiles/rui_ecls.json`.
+5. **Check the data rate** you actually need. The link carries ~10–20 lines/s comfortably at
+   115200 baud with blocking UART sends; faster needs interrupt/DMA sending (and possibly a
+   binary mode).
+
+Optional after that:
+- **Descriptor for Rui's firmware** (docs/DESCRIPTOR.md): proper units and ranges, gauges,
+  without the PC-side profile. `firmware/descriptor/descriptor_snippets.c` shows how.
+- **Phase 5 + descriptor on `firmware/tcp_ex1`**: the repo copy of `main.c` doesn't contain
+  Phase 5 yet (`firmware/phase5/phase5_snippets.c`).
+
+---
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `ecls_remote/` | the app (Python server + browser page) |
+| `ecls_remote/profiles/` | controls for firmware without a descriptor (Rui's) |
+| `firmware/rui_link/` | Wi-Fi link snippets for Rui's firmware |
+| `firmware/descriptor/` | descriptor snippets (self-describing firmware) |
+| `firmware/phase5/`, `firmware/tcp_ex1/` | the ESP32 link work (Phases 1–5) |
+| `firmware/lab_reference/` | Rui's firmware (copy of origin/master, read-only) |
+| `docs/` | LINK.md (link), DESCRIPTOR.md (protocol), RUI_INTEGRATION.md, PLATFORM_PLAN.md, UI_REVIEW.md |
+| `tests/` | `.venv/bin/python -m unittest discover -s tests -t .` |
+| `logs/`, `recordings/`, `layouts/` | created when used; not in git |
+
+## Version history
+
+- **1.0.0** (2026-10-19): first version. USB serial and Wi-Fi (TCP) links with Phase 5 framing;
+  compat adapter for printf firmware; device descriptor v1; live plots with targets, tiles,
+  gauges; controls with Arm, range checks and confirmation; Rui firmware profile; layout
+  editing with workspaces; recording, notes and replay. Wi-Fi not yet tested on hardware.

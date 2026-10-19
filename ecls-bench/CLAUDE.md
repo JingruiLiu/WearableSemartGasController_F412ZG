@@ -33,10 +33,11 @@ commands; the long-term goal is a universal, self-describing lab data platform
 - ECLS-Remote, committed on dev_logger: M0 skeleton, M1 links (TCP :3333 + USB serial, Phase 5
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
-  M2/M3 not yet user-tested). M5 controls + M6 gauges built 2026-10-19 (see PLATFORM_PLAN),
-  not committed. Control "confirmed" messages clear after 3 s (user request); refusals stay.
+  M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19); README.md = user guide
+  (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (user fills it in). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Rui profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with Rui; sweep
-  0.7-20 is from his control.h. Next: M4 layout / M7 recording. Code: ecls_remote/
+  0.7-20 is from his control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
 - Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
   (firmware/descriptor/) build on Phase 5. Integrating both on the board is still to do, with me.
 - Rui's firmware + Wi-Fi (2026-10-19): firmware/rui_link/rui_link_snippets.c, guide
@@ -47,7 +48,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   NAK STALE (applied to phase5_snippets.c and the simulator too).
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
-  Tests: `.venv/bin/python -m unittest discover -s tests -t .`
+  Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)
 - Protocol addition (M1): `L,<text>` = framed printf line. Lab firmware integration plan: route its
   printf through frame_send("L,...") once the AT link is added; its main loop blocks ~1.1 s
   (HAL_Delay), so the link state machine likely needs a timer/SysTick tick (discuss first).

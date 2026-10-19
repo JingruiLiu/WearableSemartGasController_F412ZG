@@ -1,4 +1,6 @@
-// Controls (M5): setpoints, modes, switches and actions, Synex-style, in the left column.
+// Controls (M5): setpoints, modes, switches and actions, Synex-style. The panel keeps the
+// list of controls and their device-reported values; the workspace (M4) asks it for a widget
+// per control and places it in the grid.
 //
 // Safety, as agreed in docs/PLATFORM_PLAN.md:
 //  - Nothing can be changed until the screen is armed (header button); it locks again by
@@ -26,59 +28,49 @@ function el(tag, cls, text) {
 }
 
 export class ControlPanel {
-  // send(msg) -> request id; confirmDialog(text) -> Promise<bool>
-  constructor({ main, tuning, tuningSection }, send, confirmDialog) {
-    this.mainEl = main;
-    this.tuningEl = tuning;
-    this.tuningSection = tuningSection;
+  // send(msg) -> request id; confirmDialog(title, detail) -> Promise<bool>
+  constructor(send, confirmDialog) {
     this.send = send;
     this.confirmDialog = confirmDialog;
     this.armed = false;
-    this.widgets = new Map();     // "sid|id" -> widget
-    this.signature = "";
-    this.requests = new Map();    // req id -> widget (for error messages)
+    this.replay = false;          // replaying a recording: every control stays disabled
+    this.list = [];               // every control of every device, with its latest state
+    this.names = new Map();       // sid -> device name
+    this.widgets = new Map();     // "sid|id" -> widget (only those placed on screen)
+    this.requests = new Map();    // req id -> { widget, value } (for error messages)
   }
 
   setArmed(armed) {
-    this.armed = armed;
-    for (const w of this.widgets.values()) w.setEnabled(armed);
+    this.armed = armed && !this.replay;   // never while replaying a recording
+    for (const w of this.widgets.values()) w.setEnabled(this.armed);
   }
 
-  // names: sid -> device name, for headings when more than one device has controls.
+  // names: sid -> device name. Returns the control list.
   setSessions(sessions, names = new Map()) {
-    const list = [];
-    for (const s of sessions) for (const c of s.controls || []) list.push({ sid: s.sid, ...c });
-    const sig = JSON.stringify([list.map((c) => [c.sid, c.id, c.kind, c.label, c.min, c.max, c.step, c.options, c.params]),
-                                [...names]]);
-    if (sig !== this.signature) {
-      this.signature = sig;
-      this.build(list, names);
-    }
-    for (const c of list) this.widgets.get(`${c.sid}|${c.id}`)?.update(c);
+    this.list = [];
+    for (const s of sessions) for (const c of s.controls || []) this.list.push({ sid: s.sid, ...c });
+    this.names = names;
+    for (const c of this.list) this.widgets.get(`${c.sid}|${c.id}`)?.update(c);
+    return this.list;
   }
 
-  build(list, names) {
-    this.mainEl.replaceChildren();
-    this.tuningEl.replaceChildren();
-    this.widgets.clear();
-    // Two devices can both have a "tEGCO2": then every control sits under its device's name,
-    // so nobody changes the wrong one.
-    const several = new Set(list.map((c) => c.sid)).size > 1;
-    const headed = new Set();
-    for (const c of list) {
-      const w = new Widget(c, this);
-      const target = c.role === "tuning" ? this.tuningEl : this.mainEl;
-      const key = `${target === this.tuningEl ? "t" : "m"}|${c.sid}`;
-      if (several && !headed.has(key)) {
-        headed.add(key);
-        target.appendChild(el("div", "ctl-device", names.get(c.sid) || c.sid));
-      }
-      target.appendChild(w.root);
-      this.widgets.set(`${c.sid}|${c.id}`, w);
-      w.setEnabled(this.armed);
-    }
-    this.mainEl.hidden = !this.mainEl.childElementCount;
-    this.tuningSection.hidden = !this.tuningEl.childElementCount;
+  // A widget for one control, put into `container`. Two devices can both have a "tEGCO2":
+  // then each widget names its device, so nobody changes the wrong one.
+  make(key, container) {
+    const c = this.list.find((x) => `${x.sid}|${x.id}` === key);
+    if (!c) return null;
+    const several = new Set(this.list.map((x) => x.sid)).size > 1;
+    const w = new Widget(c, this, several ? this.names.get(c.sid) || c.sid : "");
+    container.appendChild(w.root);
+    w.setEnabled(this.armed);
+    w.update(c);
+    this.widgets.set(key, w);
+    return { el: w.root, destroy: () => { w.root.remove(); this.widgets.delete(key); } };
+  }
+
+  // What makes a control widget different (rebuild it if this changes).
+  static signature(c) {
+    return JSON.stringify([c.kind, c.label, c.unit, c.min, c.max, c.step, c.options, c.params, c.limits_confirmed]);
   }
 
   // Send a change; if the server says it's a big change, ask, then send again confirmed.
@@ -111,7 +103,7 @@ export class ControlPanel {
 }
 
 class Widget {
-  constructor(c, panel) {
+  constructor(c, panel, device = "") {
     this.c = c;
     this.panel = panel;
     this.dirty = false;          // the user is editing a draft: don't overwrite it
@@ -119,6 +111,7 @@ class Widget {
     this.confirmedKey = null;    // which log entry's "confirmed" we are showing (or have hidden)
     this.confirmedTimer = null;
     this.root = el("div", `ctl ctl-${c.kind.toLowerCase()}`);
+    if (device) this.root.append(el("div", "ctl-device", device));
     const head = el("div", "ctl-head");
     head.append(el("span", "ctl-label", c.label));
     this.valueEl = el("span", "ctl-value", "–");

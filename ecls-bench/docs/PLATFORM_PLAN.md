@@ -71,6 +71,11 @@ M3 auto dashboard: value tiles + live plots with setpoint overlay.
    history replay, name-based target pairing (Setpoint/target/SP, t-prefix) and diagnostics
    split (PID terms, PWM, ADC) until the descriptor replaces these guesses.
 M4 layout editing, saved per device.
+   Built 2026-10-19: GridStack 10.3.1 (vendored). Every control/tile/plot/gauge is a widget;
+   workspaces as tabs (auto: Main + Diagnostics); "Edit layout" mode (frozen otherwise): drag,
+   resize, remove, add back, new/rename/delete workspace, reset. Saved in layouts/ keyed by
+   descriptor name+CRC, profile, or link. Only user drags/resizes/edits are saved; one-column
+   (narrow) positions are never saved and editing is off there.
 M5 controls + safety (Arm, sliders/number boxes, modes, toggles, pending/ACK/NAK, command log) + STM32 side.
    Built 2026-10-19 (PC side): controls from the descriptor, or from a PC-side profile for
    firmware without one (ecls_remote/profiles/rui_ecls.json). Server enforces Arm (60 s), range,
@@ -79,4 +84,8 @@ M5 controls + safety (Arm, sliders/number boxes, modes, toggles, pending/ACK/NAK
    logged in the Commands tab and logs/commands-<date>.csv, incl. ones blocked before sending.
 M6 gauges. Built 2026-10-19: dial (240 deg scale, needle, value as text) for CH with hint
    "gauge" and a real min/max, in a row under the plots; without a range it stays a plot.
-M7 recording + replay.  M8 polish, Mac+Windows pass, "add a device / widget" guide.
+M7 recording + replay. Built 2026-10-19: server-side recorder (recordings/<time name>/ with
+   samples.csv long format, samples_wide.csv for Excel, events.csv = notes/commands/warnings,
+   session.json = devices + layout). Notes during recording, drawn as N1.. markers on plots.
+   Replay from the Recordings tab rebuilds the same screen, play/pause/speed/seek; all controls
+   disabled during replay (regression test tests/js/controlpanel_replay.test.mjs).  M8 polish, Mac+Windows pass, "add a device / widget" guide.

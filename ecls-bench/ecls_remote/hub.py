@@ -16,6 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__, controls
+from .layouts import LayoutStore
+from .recorder import Recording
 from .session import Session, _public
 from .transports import serial_port
 from .transports.tcp import TcpServer, local_ip
@@ -36,6 +38,11 @@ class Hub:
         # it switches itself off ARM_S after the last change (or when asked).
         self.armed_until = 0.0          # monotonic time; 0 = locked
         self.log_dir = log_dir if log_dir is not None else Path.cwd() / "logs"
+        self.layouts = LayoutStore(self.log_dir.parent / "layouts")
+        self.rec_root = self.log_dir.parent / "recordings"
+        self.recording = None           # the Recording being written, or None
+        self.rec_states = {}            # sid -> MODE/SW states already written
+        self.rec_msg_t = 0.0            # when the recording status last went to the browsers
         self.clients = set()
         self.sessions = {}               # sid -> Session
         self.serial_links = {}           # sid -> SerialLink (open ports only)
@@ -58,6 +65,9 @@ class Hub:
     async def stop(self):
         for t in self.tasks:
             t.cancel()
+        if self.recording:              # server shutting down: close the files properly
+            self.recording.stop()
+            self.recording = None
         for link in list(self.serial_links.values()):
             link.close()
         if self.tcp:
@@ -77,6 +87,69 @@ class Hub:
     def _arm_msg(self) -> dict:
         return {"type": "arm", "remaining": self.armed_s(), "period": controls.ARM_S}
 
+    # ------------------------------------------------------------- recording
+    @staticmethod
+    def device_info(s) -> dict:
+        """What a device looked like, for session.json (replay rebuilds the screen from it)."""
+        d = s.descriptor if s.desc_state == "ok" else None
+        return {"name": f"{d['name']} {d['fw']}".strip() if d else (s.profile["name"] if s.profile else s.label),
+                "link": s.label, "transport": s.transport, "descriptor": d,
+                "profile": s.profile["name"] if s.profile else None, "channels": s.channels,
+                "controls": [{k: v for k, v in c.items() if k != "value"} for c in s.controls()],
+                "started_at": s.started_at}
+
+    def _rec_msg(self) -> dict:
+        r = self.recording
+        if r is None:
+            return {"type": "recording", "active": False}
+        return {"type": "recording", "active": True, "name": r.name, "started_ms": r.started_ms,
+                "samples": r.samples, "notes": r.notes}
+
+    async def record_start(self, name: str, layout_key):
+        if self.recording:
+            return
+        devices = {sid: self.device_info(s) for sid, s in self.sessions.items() if s.channels}
+        layout = self.layouts.load(layout_key) if layout_key else None
+        try:
+            self.recording = Recording(self.rec_root, name, devices, layout_key, layout)
+        except OSError as e:
+            await self.broadcast({"type": "recording", "active": False, "error": f"cannot start: {e}"})
+            return
+        self.rec_states = {sid: dict(s.states) for sid, s in self.sessions.items()}
+        for sid, s in self.sessions.items():            # the starting states, so replay knows them
+            for cid, v in s.states.items():
+                self.recording.add_state(sid, cid, v)
+        await self.broadcast(self._rec_msg())
+
+    async def record_stop(self, error: str = ""):
+        r, self.recording = self.recording, None
+        if r is None:
+            return
+        try:
+            r.stop()
+        except OSError as e:
+            error = error or str(e)
+        msg = {"type": "recording", "active": False, "stopped": r.name}
+        if error:
+            msg["error"] = error
+        await self.broadcast(msg)
+
+    def _record(self, s, fresh_data, items):
+        """Called from the pump with what is about to go to the browsers."""
+        r = self.recording
+        if fresh_data:
+            r.add_samples(s.sid, fresh_data)
+        for it in items:
+            if it["dir"] == "sys" or it["level"] in ("warn", "err"):
+                r.add_event(s.sid, it["level"] or "info", it["text"], it["t"])
+        last = self.rec_states.setdefault(s.sid, {})
+        for cid, v in s.states.items():
+            if last.get(cid) != v:
+                last[cid] = v
+                r.add_state(s.sid, cid, v)
+        if s.channels and (s.sid not in r.devices or s.changed):
+            r.devices[s.sid] = self.device_info(s)
+
     def write_command_log(self, e: dict):
         """Every control command and every change of its state, one CSV row each, so there
         is a record on disk of what was asked of the device and what it answered."""
@@ -92,6 +165,11 @@ class Hub:
                             e["from"], e["to"], e["unit"], e["text"], e["state"], e["applied"] or "", e["reason"]])
         except OSError as err:          # a full disk must not stop the controls
             print(f"command log not written: {err}")
+        if self.recording:
+            to = e["to"] if not isinstance(e["to"], float) else controls.fmt(e["to"])
+            self.recording.add_event(e["sid"], "command",
+                                     f"{e['label']}: {e['from']} -> {to} ({e['text'] or 'not sent'}) {e['state']}"
+                                     f"{' ' + e['reason'] if e['reason'] else ''}".strip())
 
     # ------------------------------------------------------- to the browser
     async def _send(self, ws, msg: dict):
@@ -129,6 +207,7 @@ class Hub:
                 await self._send(ws, {"type": "samples", "sid": s.sid, "data": data, "replay": True})
         await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
         await self._send(ws, self._arm_msg())
+        await self._send(ws, self._rec_msg())
         log = [_public(e) for s in self.sessions.values() for e in s.cmd_log]
         if log:
             await self._send(ws, {"type": "cmdlog", "entries": log, "replay": True})
@@ -142,6 +221,9 @@ class Hub:
         while True:
             await asyncio.sleep(FLUSH_S)
             changed = False
+            if self.recording and time.monotonic() - self.rec_msg_t >= 1.0:
+                self.rec_msg_t = time.monotonic()
+                await self.broadcast(self._rec_msg())    # sample count, once a second
             if self.armed_until and time.monotonic() >= self.armed_until:
                 self.armed_until = 0.0          # lock again by itself
             arm = self.armed_s()
@@ -150,15 +232,20 @@ class Hub:
                 await self.broadcast(self._arm_msg())
             for s in self.sessions.values():
                 s.tick()
+                items, data = s.outbox, ({cid: _columns(pts) for cid, pts in s.fresh.items()} if s.fresh else {})
+                if self.recording:
+                    try:
+                        self._record(s, data, items)
+                    except OSError as e:                  # full disk etc.: stop recording, keep going
+                        await self.record_stop(f"recording stopped: {e}")
                 if s.outbox:
-                    items, s.outbox = s.outbox, []
+                    s.outbox = []
                     await self.broadcast({"type": "term", "sid": s.sid, "items": items})
                 if s.log_fresh:
                     entries, s.log_fresh = s.log_fresh, []
                     await self.broadcast({"type": "cmdlog", "entries": [_public(e) for e in entries]})
                 if s.fresh:
-                    fresh, s.fresh = s.fresh, {}
-                    data = {cid: _columns(pts) for cid, pts in fresh.items()}
+                    s.fresh = {}
                     await self.broadcast({"type": "samples", "sid": s.sid, "data": data})
                 changed |= s.changed
                 s.changed = False
@@ -180,6 +267,29 @@ class Hub:
             await self.broadcast(self._arm_msg())
         elif kind == "control":
             await self._send(ws, {"type": "control_result", "req": msg.get("req"), **self._control(msg)})
+        elif kind == "record_start":
+            await self.record_start(str(msg.get("name", "")), msg.get("layout_key"))
+        elif kind == "record_stop":
+            await self.record_stop()
+        elif kind == "note":
+            text = " ".join(str(msg.get("text", "")).split())[:500]
+            if self.recording and text:
+                self.recording.add_event("", "note", text)
+                await self.broadcast(self._rec_msg())
+        elif kind == "layout_get":
+            key = str(msg.get("key", ""))
+            await self._send(ws, {"type": "layout", "key": key, "layout": self.layouts.load(key)})
+        elif kind == "layout_save":
+            key = str(msg.get("key", ""))
+            if msg.get("layout") is None:
+                self.layouts.delete(key)        # "reset to automatic"
+            elif err := self.layouts.save(key, msg.get("layout")):
+                await self._send(ws, {"type": "layout_error", "key": key, "reason": err})
+                return
+            # Other open tabs showing the same device follow along.
+            for other in list(self.clients):
+                if other is not ws:
+                    await self._send(other, {"type": "layout", "key": key, "layout": msg.get("layout")})
         elif kind == "list_ports":
             await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
         elif kind == "serial_open":

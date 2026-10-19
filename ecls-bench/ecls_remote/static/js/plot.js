@@ -65,6 +65,30 @@ function fmtValue(v) {
   return Math.abs(v) >= 10000 || Number.isInteger(v) ? v.toFixed(0) : String(Number(v.toPrecision(5)));
 }
 
+// Notes (M7) as markers: a dashed line at each note's time and its number at the top, so a
+// plot shows what was noted when. The note texts are listed in the Recordings tab.
+function drawNotes(u, notes, origin) {
+  if (!notes.length) return;
+  const { ctx, bbox } = u;
+  const color = css("--warn");
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = devicePixelRatio;
+  ctx.setLineDash([4 * devicePixelRatio, 3 * devicePixelRatio]);
+  ctx.font = `${10 * devicePixelRatio}px ${css("--mono")}`;
+  notes.forEach(([t], i) => {
+    const x = u.valToPos((t - origin) / 1000, "x", true);
+    if (x < bbox.left || x > bbox.left + bbox.width) return;
+    ctx.beginPath();
+    ctx.moveTo(x, bbox.top);
+    ctx.lineTo(x, bbox.top + bbox.height);
+    ctx.stroke();
+    ctx.fillText(`N${i + 1}`, x + 3 * devicePixelRatio, bbox.top + 10 * devicePixelRatio);
+  });
+  ctx.restore();
+}
+
 function pad(n, w = 2) { return String(n).padStart(w, "0"); }
 
 function clockText(sec, withMs) {
@@ -148,6 +172,7 @@ export class Plot {
       legend: { show: series.length > 2, live: true, mount: (self, el) => this.el.querySelector(".plot-head").appendChild(el) },
       cursor: { drag: { x: true, y: false }, points: { show: false } },
       hooks: {
+        draw: [(u) => drawNotes(u, view.notes || [], this.origin())],
         // Drag across a plot to zoom all plots to that time span (this pauses the live view).
         setSelect: [(u) => {
           if (u.select.width > 4) {
@@ -165,7 +190,8 @@ export class Plot {
   // Left edge of the view. Live, it never goes back past the link's first connect: there is
   // no data before it, so a fresh link fills the plot instead of half of it.
   windowStart() {
-    const v = this.view, t0 = v.t0(this.group.sid);
+    const v = this.view;
+    const t0 = v.replay ? v.replay.start : v.t0(this.group.sid);   // replay: the recording's start
     return !v.zoom && t0 && t0 > v.x0 && t0 < v.x1 - 1000 ? t0 : v.x0;
   }
 

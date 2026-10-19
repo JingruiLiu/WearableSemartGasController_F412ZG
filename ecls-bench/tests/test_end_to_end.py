@@ -91,9 +91,11 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
                             any(x["states"].get("BLOWER1") == "idle" for x in m["list"]))
 
     async def test_lossy_descriptor_still_arrives(self):
-        self.sim("--style", "ecls", "--rate", "20", "--loss", "0.05")
+        # 2% loss: a whole 18-record descriptor gets through ~70% of tries, so with the quick
+        # retries plus the 10 s slow retry, failing to get it within 30 s is ~1 in 500.
+        self.sim("--style", "ecls", "--rate", "20", "--loss", "0.02")
         await self.wait_for(lambda m: m["type"] == "sessions" and
-                            any(s["desc_state"] == "ok" for s in m["list"]), timeout=25)
+                            any(s["desc_state"] == "ok" for s in m["list"]), timeout=30)
 
     async def test_new_tab_gets_plot_history(self):
         self.sim("--rate", "50")

@@ -12,6 +12,9 @@ from pathlib import Path
 from aiohttp import WSMsgType, web
 
 from .hub import Hub
+from .recorder import list_recordings
+
+RECORDING_FILES = {"session.json", "samples.csv", "samples_wide.csv", "events.csv"}
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -38,6 +41,24 @@ async def ws_handler(request: web.Request) -> web.WebSocketResponse:
     finally:
         hub.remove_client(ws)
     return ws
+
+
+async def recordings(request: web.Request) -> web.Response:
+    return web.json_response(list_recordings(request.app[HUB].rec_root))
+
+
+async def recording_file(request: web.Request) -> web.StreamResponse:
+    """One file of one recording, for replay. Only the known file names, only inside a folder
+    that list_recordings() knows: nothing else on this PC can be read through here."""
+    hub = request.app[HUB]
+    name, file = request.match_info["name"], request.match_info["file"]
+    known = {r["name"] for r in list_recordings(hub.rec_root)}
+    if name not in known or file not in RECORDING_FILES:
+        raise web.HTTPNotFound()
+    path = hub.rec_root / name / file
+    if not path.is_file():
+        raise web.HTTPNotFound()
+    return web.FileResponse(path)
 
 
 async def index(request: web.Request) -> web.FileResponse:
@@ -71,6 +92,8 @@ def make_app(tcp_port: int | None = 3333) -> web.Application:
     app[HUB] = Hub(tcp_port)
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
+    app.router.add_get("/api/recordings", recordings)
+    app.router.add_get("/recordings/{name}/{file}", recording_file)
     app.router.add_static("/static/", STATIC_DIR)
     app.on_startup.append(on_startup)
     app.on_shutdown.append(on_shutdown)

@@ -3,6 +3,7 @@
 import { CommandLog } from "./commandlog.js";
 import { ControlPanel } from "./controlpanel.js";
 import { Dashboard } from "./dashboard.js";
+import { RecordingUI } from "./recording.js";
 import { renderLinks } from "./links.js";
 import { Store } from "./store.js";
 import { Terminal } from "./terminal.js";
@@ -16,11 +17,6 @@ initTheme($("theme-btn"));
 const link = new ServerLink();
 const store = new Store();
 const term = new Terminal($("term"), { autoscroll: $("autoscroll") });
-const dashboard = new Dashboard({
-  tiles: $("tiles"), plots: $("plots"), gauges: $("gauges"), empty: $("empty"),
-  diagSection: $("diag-section"), diagCount: $("diag-count"), diagTiles: $("diag-tiles"), diagPlots: $("diag-plots"),
-  window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
-}, store);
 let sessions = [];
 let tcp = null;
 
@@ -43,8 +39,66 @@ function confirmDialog(title, detail) {
   return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
 }
 
-const panel = new ControlPanel({ main: $("controls"), tuning: $("tuning"), tuningSection: $("tuning-section") },
-                               sendRequest, confirmDialog);
+const panel = new ControlPanel(sendRequest, confirmDialog);
+const dashboard = new Dashboard({
+  window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
+  layout: { grid: $("grid"), tabs: $("ws-tabs"), edit: $("layout-edit"), add: $("layout-add"),
+            reset: $("layout-reset"), empty: $("empty") },
+}, store, panel, (msg) => link.send(msg));
+link.on("layout", (msg) => dashboard.workspace.receive(msg));
+
+// ------------------------------------------------------- recording + replay
+// In replay the screen shows the recording; live data keeps arriving (and recording, if on)
+// in the background, into the live store, so "Back to live" is instant.
+let mode = "live";
+let replayTimer = null;
+const liveStore = store;
+const recording = new RecordingUI({
+  record: $("rec-btn"), noteForm: $("note-form"), noteText: $("note-text"),
+  list: $("rec-list"), listEmpty: $("rec-empty"), where: $("rec-where"), refresh: $("rec-refresh"),
+  bar: $("replay-bar"), barName: $("replay-name"), play: $("replay-play"), speed: $("replay-speed"),
+  scrub: $("replay-scrub"), time: $("replay-time"), exit: $("replay-exit"),
+}, {
+  send: (msg) => link.send(msg),
+  layoutKey: () => dashboard.workspace.key,
+  setNotes: (notes) => { dashboard.view.notes = notes; dashboard.view.redraw(); },
+  enterReplay(replay) {
+    mode = "replay";
+    document.body.classList.add("replaying");
+    panel.replay = true;
+    panel.setArmed(false);
+    dashboard.setStore(replay.store);
+    dashboard.view.replay = replay;
+    dashboard.view.zoom = null;
+    dashboard.view.notes = replay.notes;
+    dashboard.workspace.setReplay(true, replay.info.layout);
+    showReplaySessions(replay);
+    dashboard.workspace.rebuildContents();            // every widget reads the recording now
+    $("device").textContent = `Replay: ${replay.info.name}`;
+    replayTimer = setInterval(() => showReplaySessions(replay), 300);   // controls follow the cursor
+  },
+  exitReplay() {
+    clearInterval(replayTimer);
+    mode = "live";
+    document.body.classList.remove("replaying");
+    panel.replay = false;
+    dashboard.setStore(liveStore);
+    dashboard.view.replay = null;
+    dashboard.workspace.setReplay(false);
+    showLiveSessions();
+    dashboard.workspace.rebuildContents();
+    panel.setArmed(armed);
+  },
+});
+link.on("recording", (msg) => recording.status(msg));
+document.querySelector('.drawer .tab[data-tab="recordings"]').addEventListener("click", () => recording.refreshList());
+
+function showReplaySessions(replay) {
+  const rs = replay.sessions();
+  const names = new Map(Object.entries(replay.info.devices).map(([sid, d]) => [sid, d.name]));
+  dashboard.setSessions(rs, panel.setSessions(rs, names));
+}
+link.on("layout_error", (msg) => alert(`Layout not saved: ${msg.reason}`));
 const cmdlog = new CommandLog($("cmdlog"), $("cmdlog-empty"));
 link.on("control_result", (msg) => panel.result(msg));
 link.on("cmdlog", (msg) => cmdlog.add(msg.entries));
@@ -76,7 +130,7 @@ link.onState((state) => {
 link.on("hello", (msg) => {
   // Fresh start (also after the server restarted): drop what the old server sent.
   term.clear();
-  store.clear();
+  liveStore.clear();
   cmdlog.clear();
   tcp = msg.tcp;
   $("server-info").textContent = `server: ECLS-Remote ${msg.version}`;
@@ -84,7 +138,7 @@ link.on("hello", (msg) => {
 });
 
 link.on("term", (msg) => term.add(msg.sid, msg.items, shortName(msg.sid)));
-link.on("samples", (msg) => store.add(msg.sid, msg.data));
+link.on("samples", (msg) => liveStore.add(msg.sid, msg.data));
 
 // Short tag for terminal lines: "WiFi", or the last part of the serial port name.
 function shortName(sid) {
@@ -93,17 +147,23 @@ function shortName(sid) {
 
 link.on("sessions", (msg) => {
   sessions = msg.list;
-  dashboard.setSessions(sessions);
-  panel.setSessions(sessions, new Map(sessions.map((s) => [s.sid, s.profile ? `${s.profile} (${shortName(s.sid)})` : deviceName(s)])));
+  if (mode === "live") showLiveSessions();
   renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }));
   const live = sessions.filter((s) => s.connected);
-  $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
+  if (mode === "live") $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
   $("link-summary").textContent = sessions.map(summaryText).join("   ·   ");
   fillSelect($("term-filter-sid"), [["", "All links"], ...sessions.map((s) => [s.sid, s.label])]);
   const before = $("send-sid").value;
   fillSelect($("send-sid"), live.map((s) => [s.sid, s.label]));
   if ($("send-sid").value !== before) suggestRaw();
 });
+
+function showLiveSessions() {
+  const names = new Map(sessions.map((s) => [s.sid, s.profile ? `${s.profile} (${shortName(s.sid)})` : deviceName(s)]));
+  dashboard.setSessions(sessions, panel.setSessions(sessions, names));
+  const live = sessions.filter((s) => s.connected);
+  $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
+}
 
 // "ECLS bench 0.3.0 (Wi-Fi)" once the device has described itself, else the link's name.
 function deviceName(s) {
