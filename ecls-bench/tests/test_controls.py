@@ -41,7 +41,8 @@ class Rules(unittest.TestCase):
 
     def test_modes_and_actions(self):
         mode = {"id": "B1", "kind": "MODE", "label": "Blower", "options": ["idle", "run"], "source": "descriptor"}
-        self.assertEqual(controls.validate(mode, "run"), ("run", None))
+        self.assertEqual(controls.validate(mode, "run"), (None, "confirm"))            # always asks
+        self.assertEqual(controls.validate(mode, "run", confirmed=True), ("run", None))
         self.assertIsNone(controls.validate(mode, "fast")[0])
         pid = controls.from_profile(controls.load_profiles()[0])[3]
         self.assertEqual(pid["id"], "FLOWPID")
@@ -110,7 +111,8 @@ class Flows(unittest.TestCase):
 
     def test_mode_confirmed_by_telemetry(self):
         s, send = self.descriptor_session()
-        s.apply_control("B1", "run")
+        self.assertTrue(s.apply_control("B1", "run").get("confirm"))
+        s.apply_control("B1", "run", confirmed=True)
         send(f"ACK,{s.cmd_seq},B1=run")
         self.assertEqual(s.ctl_pending["B1"]["state"], "confirmed")
 
@@ -121,12 +123,12 @@ class Flows(unittest.TestCase):
         self.assertEqual(s.controls(), [])
         s.on_line("[Plot][Current Flow: 1.234] [Flow Setpoint: 1.500] ")   # recognised by its output
         self.assertEqual(s.profile["name"], "Rui ECLS firmware")
-        r = s.apply_control("TEGCO2", 42)                                  # his target is unknown...
+        r = s.apply_control("TEGCO2", 42)                                  # her target is unknown...
         self.assertEqual((r["ok"], r.get("confirm"), r.get("from")), (False, True, None))   # ...so ask
         self.assertEqual(s.apply_control("TEGCO2", 42, confirmed=True)["text"], "[SetEGCO2]42")
         self.assertEqual(conn.sent[-1], "[SetEGCO2]42")                    # unframed: sent raw
         self.assertEqual(s.ctl_pending["TEGCO2"]["state"], "sent")
-        s.on_line("Target EGCO2 = 42.000 mmHg")                            # his printf reply
+        s.on_line("Target EGCO2 = 42.000 mmHg")                            # her printf reply
         self.assertEqual(s.ctl_pending["TEGCO2"]["state"], "confirmed")
         s.apply_control("AUTOSWEEP", {})
         s.on_line("Sweep mode: AUTO (PID)")
@@ -157,9 +159,9 @@ def free_port():
 class ServerSide(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.ui, self.tcp = free_port(), free_port()
-        self.logdir = Path(tempfile.mkdtemp())
-        app = make_app(self.tcp)
-        app[HUB].log_dir = self.logdir
+        tmp = Path(tempfile.mkdtemp())
+        self.logdir = tmp / "logs"
+        app = make_app(self.tcp, data_dir=tmp)
         self.runner = web.AppRunner(app)
         await self.runner.setup()
         await web.TCPSite(self.runner, "127.0.0.1", self.ui).start()
@@ -197,7 +199,7 @@ class ServerSide(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(a["period"], controls.ARM_S)
         await self.ws.send_json({"type": "control", "sid": "tcp", "id": "TSWEEP", "value": 3, "req": 2})
         r = await self.wait_for(lambda m: m["type"] == "control_result" and m["req"] == 2)
-        self.assertTrue(r["ok"])
+        self.assertTrue(r["ok"], r)
         e = await self.wait_for(lambda m: m["type"] == "cmdlog" and any(x["state"] == "confirmed" for x in m["entries"]))
         self.assertEqual(e["entries"][-1]["applied"], "3")
         log = next(self.logdir.glob("commands-*.csv")).read_text()

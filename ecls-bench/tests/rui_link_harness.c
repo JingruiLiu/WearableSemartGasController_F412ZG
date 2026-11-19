@@ -78,7 +78,7 @@ static void rui_printf(const char *fmt, ...) {
 	}
 }
 
-/* Stand-in for his Uart_ProcessCommand: a couple of his real commands and replies. */
+/* Stand-in for her Uart_ProcessCommand: a couple of her real commands and replies. */
 static float t_egco2 = 40.0f;
 static void Uart_ProcessCommand(void) {
 	if (!cmd_ready) return;
@@ -158,8 +158,8 @@ static void rui_loop_for(double ms, bool pings) {
 		Uart_ProcessCommand();
 		rui_printf("[Plot][Current Flow: %.3f] [Flow Setpoint: %.3f] \r\n", 1.5 + (sim_ms / 1000.0) * 0.01, 1.5);
 		rui_printf("[Blower M2 Sweep is %lu] \r\n", 512ul);
-		HAL_Delay(10);                    /* like his sensor code */
-		HAL_Delay(500);                   /* like his main loop */
+		HAL_Delay(10);                    /* like her sensor code */
+		HAL_Delay(500);                   /* like her main loop */
 		if (pings && sim_ms >= next_ping && phase_status == PH_ONLINE) {
 			pc_send(ping_seq++, "PING", false);
 			next_ping = sim_ms + 5000;

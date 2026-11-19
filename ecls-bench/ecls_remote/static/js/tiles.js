@@ -23,8 +23,10 @@ export class Tile {
       '<div class="tile-head"><span class="swatch"></span><span class="tile-label"></span></div>' +
       '<div class="tile-value"><span class="num">–</span> <span class="unit"></span></div>' +
       '<div class="tile-target" hidden>target <span class="num"></span></div>' +
-      '<div class="tile-bar" hidden><div class="fill"></div><div class="mark"></div></div>';
+      '<div class="tile-bar" hidden><div class="fill"></div><div class="mark"></div></div>' +
+      '<div class="tile-stale" hidden>no new data</div>';
     tile.querySelector(".swatch").style.background = color;
+    tile.querySelector(".tile-bar .fill").style.background = color;     // the bar in the line's colour
     tile.querySelector(".tile-label").textContent = entry.ch.label;
     tile.querySelector(".unit").textContent = entry.ch.unit || "";
     // Whether there is a target line and a range bar is known now, from the channel: show them
@@ -40,14 +42,18 @@ export class Tile {
     this.target = tile.querySelector(".tile-target");
     this.targetNum = tile.querySelector(".tile-target .num");
     this.bar = tile.querySelector(".tile-bar");
+    this.staleNote = tile.querySelector(".tile-stale");
     this.update();
   }
 
   update() {
     const m = this.g.ch;
     const last = this.store.latest(m.sid, m.id);
-    this.value.textContent = fmt(last && last.v);
-    this.el.classList.toggle("stale", !last || Date.now() - last.t > STALE_MS);
+    // No new value for a while: dashes, not a stale number that looks current.
+    const stale = !last || Date.now() - last.t > STALE_MS;
+    this.value.textContent = stale ? "– –" : fmt(last.v);
+    this.el.classList.toggle("stale", stale);
+    this.staleNote.hidden = !(stale && last);
 
     let tv = null;
     if (this.g.target) {

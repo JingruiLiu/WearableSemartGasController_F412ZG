@@ -20,6 +20,11 @@ export function initTheme(button) {
   const changed = () => { render(); window.dispatchEvent(new Event("themechange")); };
   button.addEventListener("click", () => {
     const next = currentTheme() === "dark" ? "light" : "dark";
+    // Fade the colours over instead of snapping (class removed when the fade is over).
+    root.classList.add("theme-anim");
+    button.classList.toggle("spin");
+    clearTimeout(button._animTimer);
+    button._animTimer = setTimeout(() => root.classList.remove("theme-anim"), 450);
     root.dataset.theme = next;
     try { localStorage.setItem(KEY, next); } catch (e) { /* private window: just don't remember */ }
     changed();

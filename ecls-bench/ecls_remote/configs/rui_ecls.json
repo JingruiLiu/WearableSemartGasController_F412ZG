@@ -1,0 +1,59 @@
+{
+  "ecls_remote_config": 1,
+  "name": "Rui ECLS firmware",
+  "about": [
+    "Default config for Rui's ECLS firmware (firmware/lab_reference), which has no descriptor.",
+    "It is used automatically for a device whose output matches 'match'. Format: docs/CONFIG.md.",
+    "Channel ids are the labels her printf lines use, as ids: '[Plot][Current Flow: 1.2]' -> current_flow.",
+    "LIMITS: her setters don't check their inputs, so the control limits here are the only guard.",
+    "Sweep 0.7-20 LPM is SWEEP_OUT_MIN/MAX in control.h; tEGCO2 and the PID gain limits are",
+    "PLACEHOLDERS: confirm them with Rui. EGCO2 [mmHg] = Exhaust CO2 [vol%] x 7.6 (VOL_PCT_TO_MMHG)."
+  ],
+  "match": "\\[Plot\\]\\[Current Flow:|\\[Blower M\\d Sweep is",
+
+  "channels": [
+    {"id": "current_flow",  "label": "Sweep flow",       "unit": "LPM",  "min": 0, "max": 20},
+    {"id": "flow_setpoint", "label": "Sweep setpoint",   "unit": "LPM",  "min": 0, "max": 20, "kind": "SP"},
+    {"id": "egco2",         "label": "EGCO2",            "unit": "mmHg", "min": 0, "max": 80,
+     "from": "exhaust_co2", "scale": 7.6},
+    {"id": "target_egco2",  "label": "tEGCO2",           "unit": "mmHg", "min": 0, "max": 80, "kind": "SP"},
+    {"id": "exhaust_co2",   "label": "Exhaust CO2",      "unit": "vol%", "min": 0, "max": 10, "hint": "tile"},
+    {"id": "blower_m2_sweep", "label": "Blower PWM",     "unit": "",     "min": 0, "max": 1000, "hint": "gauge"},
+    {"id": "temperature",   "label": "CO2 sensor temp",  "unit": "°C",   "min": 0, "max": 60, "role": "diag"},
+    {"id": "manual_sweep",  "label": "Manual sweep",     "unit": "LPM",  "min": 0.7, "max": 20, "kind": "SP", "hint": "hidden"},
+    {"id": "flow_p",   "label": "Flow P",   "role": "diag"},
+    {"id": "flow_i",   "label": "Flow I",   "role": "diag"},
+    {"id": "flow_d",   "label": "Flow D",   "role": "diag"},
+    {"id": "pidflow",  "label": "Flow PID output", "min": 0, "max": 1000, "role": "diag"},
+    {"id": "sweep_p",  "label": "Sweep P",  "role": "diag"},
+    {"id": "sweep_i",  "label": "Sweep I",  "role": "diag"},
+    {"id": "sweep_d",  "label": "Sweep D",  "role": "diag"},
+    {"id": "sweep_e",  "label": "Sweep error", "unit": "mmHg", "role": "diag"},
+    {"id": "pidsweep", "label": "Sweep PID output", "unit": "LPM", "min": 0.7, "max": 20, "role": "diag"},
+    {"id": "kp", "label": "Flow Kp", "kind": "SP", "role": "tuning", "hint": "hidden"},
+    {"id": "ki", "label": "Flow Ki", "kind": "SP", "role": "tuning", "hint": "hidden"},
+    {"id": "kd", "label": "Flow Kd", "kind": "SP", "role": "tuning", "hint": "hidden"}
+  ],
+
+  "groups": [
+    {"name": "Sweep flow", "ids": ["current_flow", "flow_setpoint"]},
+    {"name": "EGCO2",      "ids": ["egco2", "target_egco2"]},
+    {"name": "Flow PID terms",  "ids": ["flow_p", "flow_i", "flow_d"]},
+    {"name": "Sweep PID terms", "ids": ["sweep_p", "sweep_i", "sweep_d"]}
+  ],
+
+  "controls": [
+    {"id": "TEGCO2", "kind": "SP", "label": "tEGCO2", "unit": "mmHg", "min": 20, "max": 60, "step": 0.1,
+     "command": "[SetEGCO2]{value}", "report": "target_egco2", "limits_confirmed": false},
+    {"id": "MSWEEP", "kind": "SP", "label": "Manual sweep", "unit": "LPM", "min": 0.7, "max": 20, "step": 0.1,
+     "command": "[SetSweep]{value}", "report": "manual_sweep", "limits_confirmed": true},
+    {"id": "AUTOSWEEP", "kind": "ACTION", "label": "Sweep back to AUTO (PID)",
+     "command": "[AutoSweep]", "confirm": "Sweep mode: AUTO"},
+    {"id": "FLOWPID", "kind": "ACTION", "label": "Flow PID gains", "role": "tuning",
+     "params": [
+       {"id": "Kp", "label": "Kp", "min": 0, "max": 100, "step": 0.1, "default": 20.8},
+       {"id": "Ki", "label": "Ki", "min": 0, "max": 10, "step": 0.001, "default": 0},
+       {"id": "Kd", "label": "Kd", "min": 0, "max": 10, "step": 0.001, "default": 0}],
+     "command": "[PID]{Kp} {Ki} {Kd}", "confirm": "Flow PID updated", "limits_confirmed": false}
+  ]
+}

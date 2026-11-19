@@ -5,3 +5,5 @@ __pycache__/
 logs/
 layouts/
 recordings/
+ecls-remote-settings.json
+/configs/

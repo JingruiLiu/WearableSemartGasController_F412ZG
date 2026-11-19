@@ -54,16 +54,41 @@ function parseSamples(text, store) {
   store.version++;
 }
 
-// events.csv: time,t_ms,t_s,link,type,text (text is quoted by Python's csv when needed)
+// One CSV line as Python's csv module writes it: fields with commas or quotes are quoted,
+// quotes inside doubled.
+function csvFields(line) {
+  const out = [];
+  let i = 0;
+  while (i <= line.length) {
+    if (line[i] === '"') {
+      let v = "";
+      i++;
+      while (i < line.length) {
+        if (line[i] === '"' && line[i + 1] === '"') { v += '"'; i += 2; }
+        else if (line[i] === '"') { i++; break; }
+        else v += line[i++];
+      }
+      out.push(v);
+      i++;                                  // the comma after the closing quote
+    } else {
+      const j = line.indexOf(",", i);
+      out.push(line.slice(i, j < 0 ? line.length : j));
+      i = j < 0 ? line.length + 1 : j + 1;
+    }
+  }
+  return out;
+}
+
+// events.csv: time,t_ms,t_s,link,type,text,data (data = JSON details, e.g. of a command)
 function parseEvents(text) {
   const out = [];
   for (const line of text.split("\n").slice(1)) {
     if (!line.trim()) continue;
-    const m = /^([^,]*),(\d+),([^,]*),([^,]*),([^,]*),(.*)$/.exec(line.replace(/\r$/, ""));
-    if (!m) continue;
-    let txt = m[6];
-    if (txt.startsWith('"') && txt.endsWith('"')) txt = txt.slice(1, -1).replace(/""/g, '"');
-    out.push({ t: Number(m[2]), sid: m[4], type: m[5], text: txt });
+    const f = csvFields(line.replace(/\r$/, ""));
+    if (f.length < 6) continue;
+    let data = null;
+    try { data = f[6] ? JSON.parse(f[6]) : null; } catch { data = null; }
+    out.push({ t: Number(f[1]), sid: f[3], type: f[4], text: f[5], data });
   }
   return out;
 }
@@ -82,12 +107,20 @@ export async function loadRecording(name) {
   return new Replay(info, store, events);
 }
 
+export function commandMark(t, sid, d) {
+  const to = typeof d.to === "number" ? Number(d.to.toPrecision(6)) : typeof d.to === "object" && d.to ? "" : d.to;
+  return { t, sid, id: d.id, kind: d.kind, report: d.report, label: to === "" ? d.label : `${d.label} → ${to}` };
+}
+
 export class Replay {
   constructor(info, store, events) {
     this.info = info;
     this.store = store;
     this.events = events;
-    this.notes = events.filter((e) => e.type === "note").map((e) => [e.t, e.text]);
+    this.notes = events.filter((e) => e.type === "note").map((e) => [e.t, e.text]).sort((a, b) => a[0] - b[0]);
+    // Confirmed control changes, for the same plot markers as live.
+    this.commands = events.filter((e) => e.type === "command" && e.data?.state === "confirmed")
+      .map((e) => commandMark(e.t, e.sid, e.data));
     this.start = info.started_ms;
     let end = info.stopped_ms || info.started_ms;
     for (const s of store.series.values()) if (s.t.length) end = Math.max(end, s.t[s.t.length - 1]);
@@ -104,7 +137,7 @@ export class Replay {
   sessions() {
     return Object.entries(this.info.devices).map(([sid, d]) => ({
       sid, label: d.link, transport: d.transport, connected: false, framed: true,
-      started_at: d.started_at || this.start, channels: d.channels, descriptor: d.descriptor,
+      started_at: d.started_at || this.start, channels: d.channels, descriptor: d.descriptor, config: d.config || null,
       desc_state: d.descriptor ? "ok" : "none", profile: d.profile, states: {}, stats: {},
       controls: (d.controls || []).map((c) => ({ ...c, value: this.controlValue(sid, c), pending: null })),
     }));

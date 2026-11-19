@@ -5,6 +5,8 @@
     python -m ecls_remote.sim --style lab          # lab firmware printf output, framed as L records
     python -m ecls_remote.sim --style lab --unframed   # lab firmware as it is today (plain printf)
     python -m ecls_remote.sim --pty                # macOS/Linux: act as a USB serial port instead
+    python -m ecls_remote.sim --serial COM11       # any OS: be the device on a serial port, e.g. one
+                                                   # end of a virtual COM pair (com0com on Windows)
     python -m ecls_remote.sim --loss 0.05 --corrupt 0.02   # make the link unreliable
 
 Replies to commands exactly like firmware/phase5/phase5_snippets.c: PING -> ACK,seq,PONG,
@@ -122,7 +124,7 @@ class Device:
         self.out = []                    # bytes waiting to be written
         self.bench = EclsBench() if args.style == "ecls" else None
         self.rui = {"tegco2": 40.0, "sweep": 4.0, "auto": True}   # --style lab: Rui's settings
-        self.later = []                  # (when, printf line): replies his main loop prints later
+        self.later = []                  # (when, printf line): replies her main loop prints later
 
     def ms(self) -> int:
         return int((time.monotonic() - self.t0) * 1000)
@@ -164,18 +166,27 @@ class Device:
             self.send(f"T,FLOW,{flow:.0f},SWEEP,{SETPOINTS['SWEEP'][2]},FIO2,{SETPOINTS['FIO2'][2]},"
                       f"P_ART,{120 + 15 * math.sin(t * 7):.1f}")
             return
-        # Lab firmware style: one line per tick, cycling through what its main loop prints.
-        # The flow setpoint steps every 20 s; the measured flow chases it with some noise.
-        sp = (1.5, 2.5, 1.0)[int(t // 20) % 3]
+        # Lab firmware style: one line per tick, cycling through what her main loop prints
+        # (control.c, co2.c, blowers.c in firmware/lab_reference). In AUTO the sweep setpoint
+        # steps every 20 s; [SetSweep] holds it. The measured flow chases it with some noise.
+        r = self.rui
+        sp = (1.5, 2.5, 1.0)[int(t // 20) % 3] if r["auto"] else r["sweep"]
         self.flow = getattr(self, "flow", sp) + (sp - getattr(self, "flow", sp)) * 0.15
+        co2 = r["tegco2"] / 7.6 + 0.3 * math.sin(t / 5)              # vol%, near the target
+        err = co2 * 7.6 - r["tegco2"]
+        pwm = max(0, min(1000, round(300 + 120 * self.flow + 20 * math.sin(t))))
+        sweep = [f"[sweep_P = {0.1 * err:.3f}][sweep_I = {0.002 * t % 1:.3f}][sweep_D = 0.000][sweep_E = {err:.3f}] ",
+                 f"[pidSweep = {sp:.6f}] "] if r["auto"] else []
         lines = [
-            "------------------------Report_Before_Lung------------------------",
-            f"[Current temperature: {24 + math.sin(t / 10):.6f}][Current relative humidity: {40 + 3 * math.sin(t / 7):.6f}]",
-            f"Gas: {4.2 + 0.3 * math.sin(t / 5):.6f} - Temperature: {25 + 0.5 * math.sin(t / 9):.6f}",
-            f"{31.5 + 2 * math.sin(t / 5):.6f}",
+            f"Exhaust CO2: {co2:.6f} - Temperature: {25 + 0.5 * math.sin(t / 9):.6f}",
+            f"{co2 * 7.6:.6f}",
+            *sweep,
+            "------------------------Blower_Report------------------------",
+            f"[Flow Setpoint: {sp:.3f}] ",
+            f"[flow_P = {20.8 * (sp - self.flow):.3f}][flow_I = 0.000][flow_D = 0.000] ",
+            f"[pidFlow = {pwm:.6f}] ",
             f"[Plot][Current Flow: {self.flow + random.gauss(0, 0.05):.3f}] [Flow Setpoint: {sp:.3f}] ",
-            f"[flow_P = {0.1 * math.sin(t):.3f}][flow_I = {0.02:.3f}][flow_D = {0.001:.3f}] ",
-            f"[PWMout = {500 + 50 * math.sin(t):.6f}] ",
+            f"[Blower M2 Sweep is {pwm}] ",
         ]
         self.text(lines[self.lab_step % len(lines)])
         self.lab_step += 1
@@ -189,7 +200,7 @@ class Device:
 
     def rui_command(self, text: str):
         """Rui's usart.c Uart_ProcessCommand: the same commands and reply texts. Returns the
-        reply line, or None if it isn't one of his. (His setters don't range-check.)"""
+        reply line, or None if it isn't one of her. (Her setters don't range-check.)"""
         def num(arg):
             try:
                 return float(arg)
@@ -220,10 +231,10 @@ class Device:
 
     def handle_frame(self, line: str):
         if self.a.unframed:
-            # Lab firmware over USB: his parser answers in plain text (or ignores the line).
+            # Lab firmware over USB: her parser answers in plain text (or ignores the line).
             reply = self.rui_command(line.strip()) if self.a.style == "lab" else None
             if reply:
-                self.later.append((time.monotonic() + 0.3, reply))   # his loop runs it later
+                self.later.append((time.monotonic() + 0.3, reply))   # her loop runs it later
             return
         star = line.rfind("*")
         if star < 0 or len(line) - star != 5:
@@ -257,8 +268,8 @@ class Device:
                 self.send(r)             # each one framed, with its own seq (loss applies too)
             return
         if self.a.style == "lab":
-            # Rui's firmware with the Wi-Fi link (firmware/rui_link): his commands are queued
-            # for his parser (ACK QUEUED), the reply comes later as a printf line.
+            # Rui's firmware with the Wi-Fi link (firmware/rui_link): her commands are queued
+            # for her parser (ACK QUEUED), the reply comes later as a printf line.
             reply_text = self.rui_command(cmd) if cmd.startswith("[") else None
             if reply_text is None:
                 err, detail = "UNKNOWN_CMD", ""
@@ -330,6 +341,28 @@ def run(dev: Device, fd_read, fd_write, period: float):
                     pass                 # nobody has the port open: dropped, like a real UART
 
 
+def run_serial(dev: Device, port: str, period: float):
+    """--serial: be the device on a real (or virtual) serial port. Polls instead of select(),
+    which on Windows only works for sockets."""
+    import serial                        # pyserial, already needed by ECLS-Remote itself
+    with serial.Serial(port, 115200, timeout=0, write_timeout=0) as ser:
+        print(f"Device on {port} at 115200 (open the other end in ECLS-Remote; Ctrl+C to stop)")
+        next_t = time.monotonic()
+        while True:
+            data = ser.read(4096)
+            if data:
+                dev.receive(data)
+            if time.monotonic() >= next_t:
+                next_t += period
+                dev.periodic()
+            while dev.out:
+                try:
+                    ser.write(dev.out.pop(0))
+                except serial.SerialTimeoutException:
+                    pass                 # nobody reading the other end: dropped, like a real UART
+            time.sleep(0.005)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="python -m ecls_remote.sim", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -341,10 +374,22 @@ def main():
     ap.add_argument("--loss", type=float, default=0.0, help="fraction of records lost, e.g. 0.05")
     ap.add_argument("--corrupt", type=float, default=0.0, help="fraction with a bad CRC")
     ap.add_argument("--pty", action="store_true", help="be a serial port instead of TCP (macOS/Linux)")
+    ap.add_argument("--serial", metavar="PORT",
+                    help="be the device on this serial port (e.g. COM11 of a com0com pair) instead of TCP")
     args = ap.parse_args()
     if args.unframed and args.style in ("phase5", "ecls"):
         args.style = "lab"               # Phase 5 telemetry only exists framed
     period = 1.0 / args.rate
+
+    if args.serial:
+        try:
+            run_serial(Device(args), args.serial, period)
+        except KeyboardInterrupt:
+            return
+        except OSError as e:             # serial.SerialException is an OSError
+            print(f"cannot use {args.serial}: {e}")
+            return 1
+        return
 
     if args.pty:
         import tty

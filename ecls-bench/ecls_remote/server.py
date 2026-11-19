@@ -61,6 +61,16 @@ async def recording_file(request: web.Request) -> web.StreamResponse:
     return web.FileResponse(path)
 
 
+async def config_file(request: web.Request) -> web.Response:
+    """Download a device config (to keep, or to edit into a new one and upload again)."""
+    file = request.match_info["file"]
+    text = request.app[HUB].config_text(file)
+    if text is None:
+        raise web.HTTPNotFound()
+    return web.Response(text=text, content_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{file}"'})
+
+
 async def index(request: web.Request) -> web.FileResponse:
     return web.FileResponse(STATIC_DIR / "index.html")
 
@@ -87,13 +97,17 @@ async def no_cache(request: web.Request, handler):
     return resp
 
 
-def make_app(tcp_port: int | None = 3333) -> web.Application:
+def make_app(tcp_port: int | None = 3333, data_dir: Path | None = None) -> web.Application:
+    """data_dir: where logs/, layouts/, configs/ and the settings file live (default: the
+    folder ECLS-Remote runs from). Tests pass a temporary folder so they never read or
+    change the real settings and layouts."""
     app = web.Application(middlewares=[no_cache])
-    app[HUB] = Hub(tcp_port)
+    app[HUB] = Hub(tcp_port, log_dir=data_dir / "logs" if data_dir else None)
     app.router.add_get("/", index)
     app.router.add_get("/ws", ws_handler)
     app.router.add_get("/api/recordings", recordings)
     app.router.add_get("/recordings/{name}/{file}", recording_file)
+    app.router.add_get("/api/configs/{file}", config_file)
     app.router.add_static("/static/", STATIC_DIR)
     app.on_startup.append(on_startup)
     app.on_shutdown.append(on_shutdown)

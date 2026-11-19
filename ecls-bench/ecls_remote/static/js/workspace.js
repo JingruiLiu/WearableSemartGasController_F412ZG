@@ -1,11 +1,12 @@
 // Layout (M4): every control, tile, plot and gauge is a widget on a grid (GridStack) that
-// can be moved, resized, removed and added back, on one or more workspaces (tabs, like
-// Synex's "ws1"). Saved per device on the PC running ECLS-Remote (layouts/, see layouts.py).
+// can be moved, resized, removed, copied and added back, on one or more workspaces (tabs,
+// like Synex's "ws1"). Saved per device on the PC running ECLS-Remote (layouts/, layouts.py).
 //
 // Rules:
 //  - Outside "Edit layout" the grid is frozen: nothing moves by accident mid-experiment.
-//  - Without a saved layout, an automatic one is built: controls and tiles on the left,
-//    plots on the right, gauges under them; diagnostics and tuning on a second workspace.
+//  - Without a saved layout an automatic one is built that fits the window: controls left,
+//    plots in the middle (sized to the window height), gauges under them, value tiles right;
+//    tuning and diagnostics on a second workspace, "Control".
 //  - A widget that appears later (a new channel) is placed automatically on its home
 //    workspace, unless it was removed on purpose (then it waits in "Add widget").
 //  - Only changes made in edit mode are saved; the automatic layout itself never is, so it
@@ -13,14 +14,21 @@
 //  - On a narrow screen GridStack stacks everything in one column. Those one-column positions
 //    are never written back (they would wreck the real layout), and editing is off there.
 //
-// An item (from dashboard.js): { wid, title, home: "main" | "diag", w, h, fit: bool (height
-// follows content), sig (rebuild when it changes), make(container) -> { update?, draw?, destroy } }
+// Items come from dashboard.js: { wid, kind, title, home: "main" | "diag", byDefault, views }
+// where views = { tile|gauge|plot|control: { make(container, { colors }) -> instance, fit, h,
+// colors: [default line colours] } }. A placed copy of an item is an "instance": its key is
+// the wid, or wid#2, wid#3 for further copies. Its layout entry may say which view to use
+// ("as") and its colours ("colors").
 
 const GridStack = window.GridStack;     // vendor/gridstack/gridstack-all.js (classic script)
 const COLS = 12;
-const ROW_PX = 10;         // fine rows: content-sized widgets waste at most a few pixels
+const ROW_PX = 10;          // fine rows: content-sized widgets waste at most a few pixels
 const SAVE_DELAY_MS = 400;
-const AUTO_NAMES = { main: "Main", diag: "Diagnostics" };
+const UNDO_MAX = 50;
+const AUTO_NAMES = { main: "Main", diag: "Control" };
+const VIEW_NAMES = { tile: "Value tile", gauge: "Gauge", plot: "Plot", control: "Control" };
+
+const base = (iid) => iid.split("#")[0];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -29,35 +37,42 @@ function el(tag, cls, text) {
   return e;
 }
 
-// The automatic layout: positions per workspace from the items' sizes.
-function autoLayout(items) {
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
+// The automatic layout, sized to `rows` grid rows of visible height.
+function autoLayout(items, rows) {
   const spaces = [];
   for (const home of ["main", "diag"]) {
-    const list = [...items.values()].filter((it) => it.home === home);
+    const list = [...items.values()].filter((it) => it.home === home && it.byDefault !== false);
     if (!list.length) continue;
     const pos = {};
-    let left = 0, right = 0;               // next free row in each column
+    const controls = list.filter((it) => it.kind === "control");
+    const tiles = list.filter((it) => it.kind === "tile");
     const plots = list.filter((it) => it.kind === "plot");
+    const gauges = list.filter((it) => it.kind === "gauge");
+    // Columns: controls | plots + gauges | tiles. Without controls, tiles take the left column.
+    const left = controls.length ? controls : tiles;
+    const right = controls.length ? tiles : [];
+    const cx = left.length ? 2 : 0, cw = COLS - cx - (right.length ? 2 : 0);
+    let y = 0;
+    for (const it of left) { pos[it.wid] = { x: 0, y, w: 2, h: it.views[it.kind].h }; y += it.views[it.kind].h; }
+    y = 0;
+    for (const it of right) { pos[it.wid] = { x: COLS - 2, y, w: 2, h: it.views[it.kind].h }; y += it.views[it.kind].h; }
+    // Plots share the height left over by the gauge row, so all of it fits without scrolling.
+    const gaugeH = gauges.length ? 20 : 0;
     const twoUp = plots.length > 3;
-    let col = 0;
-    for (const it of list) {
-      if (it.kind === "control" || it.kind === "tile") {
-        pos[it.wid] = { x: 0, y: left, w: 2, h: it.h };
-        left += it.h;
-      }
-    }
-    for (const it of plots) {
-      const w = twoUp ? 5 : 10;
-      pos[it.wid] = { x: 2 + (twoUp ? col * 5 : 0), y: right, w, h: it.h };
-      if (!twoUp || col === 1) { right += it.h; col = 0; } else { col = 1; }
-    }
-    if (col === 1) right += plots[plots.length - 1].h;
-    let gx = 2;
-    for (const it of list.filter((x) => x.kind === "gauge")) {
-      if (gx + 2 > COLS) { gx = 2; right += it.h; }
-      pos[it.wid] = { x: gx, y: right, w: 2, h: it.h };
-      gx += 2;
-    }
+    const plotRows = twoUp ? Math.ceil(plots.length / 2) : plots.length;
+    const ph = plotRows ? Math.max(14, Math.floor((rows - gaugeH - 1) / plotRows)) : 0;
+    const pw = twoUp ? Math.floor(cw / 2) : cw;
+    plots.forEach((it, i) => {
+      const col = twoUp ? i % 2 : 0, row = twoUp ? Math.floor(i / 2) : i;
+      pos[it.wid] = { x: cx + col * pw, y: row * ph, w: twoUp && col === 1 ? cw - pw : pw, h: ph };
+    });
+    const gw = Math.max(2, Math.min(3, Math.floor(cw / Math.max(1, gauges.length))));
+    gauges.forEach((it, i) => {
+      const perRow = Math.max(1, Math.floor(cw / gw));
+      pos[it.wid] = { x: cx + (i % perRow) * gw, y: plotRows * ph + Math.floor(i / perRow) * gaugeH, w: gw, h: gaugeH };
+    });
     spaces.push({ id: home, name: AUTO_NAMES[home], items: pos });
   }
   return { v: 1, active: spaces[0]?.id || "main", workspaces: spaces.length ? spaces : [{ id: "main", name: "Main", items: {} }], removed: [] };
@@ -68,13 +83,14 @@ export class Workspace {
     this.els = els;
     this.send = send;
     this.items = new Map();       // wid -> item spec
-    this.nodes = new Map();       // wid -> { el, body, inst, sig } (built once, moved between tabs)
+    this.nodes = new Map();       // instance key -> { el, body, inst, sig } (built once, moved between tabs)
     this.key = null;
     this.layout = null;           // current layout (saved or automatic)
     this.saved = false;           // did it come from a file (or an edit)?
-    this.waiting = false;         // asked the server for this key's layout, no answer yet
     this.editing = false;
     this.saveTimer = null;
+    this.undoStack = [];
+    this.redoStack = [];
     this.holder = el("div");      // widgets not on the active workspace wait here, unattached
     this.replay = null;           // { layout } while replaying: that layout, read-only, never saved
     this.grid = GridStack.init({
@@ -86,6 +102,7 @@ export class Workspace {
     // widget, a reset): only keep positions then. A save happens only after something a person
     // did: the end of a drag or a resize (remove/add/workspace edits save themselves).
     this.grid.on("change", () => this.syncPositions());
+    this.grid.on("dragstart resizestart", () => this.pushUndo());
     this.grid.on("dragstop resizestop", () => this.userMoved());
     this.wasNarrow = this.narrow();
     window.addEventListener("resize", () => {             // crossed the phone breakpoint: redraw
@@ -93,35 +110,54 @@ export class Workspace {
       this.wasNarrow = this.narrow();
       if (this.narrow() && this.editing) this.setEditing(false);
       if (this.layout) this.render();
-      this.els.edit.hidden = this.narrow();
+      this.els.edit.hidden = this.narrow() || !!this.replay;
     });
-    this.els.edit.hidden = this.narrow();
+    els.edit.hidden = this.narrow();
     els.edit.addEventListener("click", () => this.setEditing(!this.editing));
     els.reset.addEventListener("click", () => this.reset());
+    els.undo.addEventListener("click", () => this.undo());
+    els.redo.addEventListener("click", () => this.redo());
     els.add.addEventListener("change", () => { if (els.add.value) this.addBack(els.add.value); els.add.value = ""; });
+    document.addEventListener("keydown", (e) => {
+      if (!this.editing || !(e.ctrlKey || e.metaKey) || e.target.closest?.("input, textarea, select")) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); this.undo(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); this.redo(); }
+    });
+    document.addEventListener("click", (e) => {            // close the settings panel on outside click
+      if (this.settingsPop && !this.settingsPop.contains(e.target) && !e.target.closest(".w-settings")) this.closeSettings();
+    });
+  }
+
+  narrow() {
+    return this.grid.getColumn() !== COLS;
+  }
+
+  rows() {
+    return Math.max(40, Math.floor((this.els.grid.parentElement.clientHeight - 8) / ROW_PX));
   }
 
   // ------------------------------------------------------------- inputs
   setItems(items, key) {
     this.items = items;
-    for (const [wid, n] of this.nodes) {          // widgets whose channel is gone, or changed
-      const it = items.get(wid);
-      if (!it || it.sig !== n.sig) this.destroyNode(wid);
+    for (const iid of [...this.nodes.keys()]) {   // widgets whose channel is gone, or changed
+      if (this.layout && this.sigOf(iid) !== this.nodes.get(iid).sig) this.destroyNode(iid);
     }
     if (this.replay) {
       // The layout captured in the recording (or the automatic one if it had none).
       this.key = key;
-      this.layout = this.replay.layout ? JSON.parse(JSON.stringify(this.replay.layout)) : autoLayout(items);
+      this.layout = this.replay.layout ? clone(this.replay.layout) : autoLayout(items, this.rows());
       this.saved = false;
       this.placeNewItems();
     } else if (key !== this.key) {
       this.key = key;
-      this.layout = autoLayout(items);
+      this.layout = autoLayout(items, this.rows());
       this.saved = false;
-      this.waiting = !!key;
+      this.undoStack = [];
+      this.redoStack = [];
       if (key) this.send({ type: "layout_get", key });
     } else if (!this.saved) {
-      this.layout = { ...autoLayout(items), active: this.activeId() };   // automatic: follow the items
+      this.layout = { ...autoLayout(items, this.rows()), active: this.activeId() };   // automatic: follow the items
     } else {
       this.placeNewItems();
     }
@@ -140,17 +176,12 @@ export class Workspace {
   // From the server: the saved layout for a key (null = none saved yet).
   receive(msg) {
     if (this.replay || msg.key !== this.key) return;
-    this.waiting = false;
     if (msg.layout && msg.layout.v === 1) {
       this.layout = msg.layout;
       this.saved = true;
       this.placeNewItems();
     }
     this.render();
-  }
-
-  narrow() {
-    return this.grid.getColumn() !== COLS;
   }
 
   // ------------------------------------------------------------- layout bookkeeping
@@ -163,9 +194,14 @@ export class Workspace {
     return this.layout.workspaces.find((w) => w.id === this.activeId());
   }
 
-  placed() {
+  entry(iid) {
+    for (const w of this.layout.workspaces) if (w.items[iid]) return w.items[iid];
+    return null;
+  }
+
+  placed() {                  // item wids with at least one copy on some workspace
     const s = new Set();
-    for (const w of this.layout.workspaces) for (const wid of Object.keys(w.items)) s.add(wid);
+    for (const w of this.layout.workspaces) for (const iid of Object.keys(w.items)) s.add(base(iid));
     return s;
   }
 
@@ -173,49 +209,67 @@ export class Workspace {
   placeNewItems() {
     const placed = this.placed(), removed = new Set(this.layout.removed || []);
     for (const it of this.items.values()) {
-      if (placed.has(it.wid) || removed.has(it.wid)) continue;
+      if (placed.has(it.wid) || removed.has(it.wid) || it.byDefault === false) continue;
       const ws = this.layout.workspaces.find((w) => w.id === it.home) || this.layout.workspaces[0];
-      ws.items[it.wid] = { auto: true, w: it.w, h: it.h };
+      ws.items[it.wid] = { auto: true, w: 2, h: it.views[it.kind].h };
     }
   }
 
+  // Which view an instance uses, and what makes it different (rebuild when that changes).
+  viewOf(iid) {
+    const it = this.items.get(base(iid)), e = this.entry(iid) || {};
+    return it && (it.views[e.as] ? e.as : it.kind);
+  }
+
+  sigOf(iid) {
+    const it = this.items.get(base(iid));
+    if (!it) return null;
+    const e = this.entry(iid) || {};
+    return JSON.stringify([it.sig, this.viewOf(iid), e.colors || null]);
+  }
+
   // ------------------------------------------------------------- drawing
-  node(wid) {
-    let n = this.nodes.get(wid);
+  node(iid) {
+    let n = this.nodes.get(iid);
     if (n) return n;
-    const it = this.items.get(wid);
-    const outer = el("div", `grid-stack-item${it.fit ? " fit" : ""}`);
-    outer.dataset.wid = wid;
+    const it = this.items.get(base(iid));
+    const view = it.views[this.viewOf(iid)];
+    const outer = el("div", `grid-stack-item${view.fit ? " fit" : ""}`);
+    outer.dataset.wid = iid;
     const content = el("div", "grid-stack-item-content");
     const body = el("div", "wbody");
     const remove = el("button", "w-remove", "×");
     remove.type = "button";
-    remove.title = `Remove "${it.title}" from this workspace (add it back with "Add widget")`;
-    remove.setAttribute("aria-label", remove.title);
-    remove.addEventListener("click", () => this.removeItem(wid));
-    content.append(body, remove);
+    remove.title = `Remove this widget (add it back with "Add widget")`;
+    remove.setAttribute("aria-label", `Remove ${it.title}`);
+    remove.addEventListener("click", () => this.removeItem(iid));
+    const gear = el("button", "w-settings", "⚙");
+    gear.type = "button";
+    gear.title = "Settings: how it is shown, colour";
+    gear.setAttribute("aria-label", `Settings for ${it.title}`);
+    gear.addEventListener("click", (e) => { e.stopPropagation(); this.openSettings(iid, gear); });
+    content.append(body, gear, remove);
     outer.append(content);
-    n = { el: outer, body, inst: null, sig: it.sig, observer: null };
-    if (it.fit) {
-      // Content can grow after the first measurement (a tile's range bar appears with the first
-      // value, a control shows a status line): measure again whenever it changes size.
+    n = { el: outer, body, inst: null, sig: this.sigOf(iid), fit: !!view.fit, observer: null };
+    if (view.fit) {
+      // Content can grow after the first measurement: measure again when it changes size.
       n.observer = new ResizeObserver(() => {
         if (n.el.gridstackNode && n.el.parentElement === this.els.grid) this.grid.resizeToContent(n.el);
       });
       n.observer.observe(body);
     }
-    this.nodes.set(wid, n);
+    this.nodes.set(iid, n);
     return n;
   }
 
-  destroyNode(wid) {
-    const n = this.nodes.get(wid);
+  destroyNode(iid) {
+    const n = this.nodes.get(iid);
     if (!n) return;
     if (n.el.gridstackNode) this.grid.removeWidget(n.el, false, false);
     n.observer?.disconnect();
     n.inst?.destroy?.();
     n.el.remove();
-    this.nodes.delete(wid);
+    this.nodes.delete(iid);
   }
 
   render() {
@@ -233,13 +287,14 @@ export class Workspace {
     // GridStack resolves that by pushing the one above down: the column order would scramble.
     const order = Object.entries(ws.items).sort(([, a], [, b]) => (a.auto ? 1e9 : a.y) - (b.auto ? 1e9 : b.y) || (a.x ?? 0) - (b.x ?? 0));
     const bottom = new Array(COLS).fill(0);                  // first free row, per grid column
-    for (const [wid, p] of order) {
-      const it = this.items.get(wid);
+    for (const [iid, p] of order) {
+      const it = this.items.get(base(iid));
       if (!it) continue;                                     // saved, but not on this device now
-      const n = this.node(wid);
+      if (this.nodes.has(iid) && this.nodes.get(iid).sig !== this.sigOf(iid)) this.destroyNode(iid);
+      const n = this.node(iid);
       this.els.grid.appendChild(n.el);
       // Content first, then hand it to the grid, so it is measured at its real size.
-      if (!n.inst) n.inst = it.make(n.body);
+      if (!n.inst) n.inst = it.views[this.viewOf(iid)].make(n.body, { colors: (this.entry(iid) || {}).colors });
       let opts;
       if (p.auto) {
         opts = { w: p.w, h: p.h, autoPosition: true };
@@ -248,17 +303,21 @@ export class Workspace {
         const below = Math.max(...bottom.slice(x, x + w));
         opts = { x, y: Math.max(p.y, below), w, h: p.h };
       }
-      this.grid.makeWidget(n.el, { ...opts, sizeToContent: it.fit, minW: 1, minH: it.fit ? 1 : 12 });
+      // A plot needs room for its axes and title: at least 3 of 12 columns and ~120 px.
+      const isPlot = this.viewOf(iid) === "plot";
+      this.grid.makeWidget(n.el, { ...opts, sizeToContent: n.fit, minW: isPlot ? 3 : 1, minH: n.fit ? 1 : 12 });
       const g = n.el.gridstackNode;
       if (g) for (let c = g.x; c < g.x + g.w && c < COLS; c++) bottom[c] = Math.max(bottom[c], g.y + g.h);
     }
-    for (const n of this.nodes.values()) if (n.el.parentElement === this.els.grid && this.items.get(n.el.dataset.wid)?.fit) {
-      this.grid.resizeToContent(n.el);
-    }
+    for (const n of this.nodes.values()) if (n.el.parentElement === this.els.grid && n.fit) this.grid.resizeToContent(n.el);
+    // Widgets on no workspace at all any more (removed, or a copy undone): free them.
+    const anywhere = new Set(this.layout.workspaces.flatMap((w) => Object.keys(w.items)));
+    for (const iid of [...this.nodes.keys()]) if (!anywhere.has(iid)) this.destroyNode(iid);
     this.syncPositions();                                    // "auto" spots are now real ones
     this.grid.setStatic(!this.editing);
     this.els.empty.hidden = this.items.size > 0;
     this.renderAddMenu();
+    this.syncUndo();
   }
 
   // Instances on the active workspace (the render loop draws only these).
@@ -281,8 +340,7 @@ export class Workspace {
   renderTabs() {
     const tabs = this.els.tabs;
     tabs.replaceChildren();
-    const one = this.layout.workspaces.length === 1 && !this.editing;
-    tabs.hidden = one;
+    tabs.hidden = this.layout.workspaces.length === 1 && !this.editing;
     for (const w of this.layout.workspaces) {
       const t = el("button", "ws-tab", w.name);
       t.type = "button";
@@ -308,13 +366,91 @@ export class Workspace {
     }
   }
 
+  // Everything can be added: what isn't on screen yet, and another copy of what is.
   renderAddMenu() {
     const sel = this.els.add;
     const placed = this.placed();
-    const available = [...this.items.values()].filter((it) => !placed.has(it.wid));
-    sel.replaceChildren(new Option(available.length ? `Add widget (${available.length})…` : "Nothing to add", ""));
-    for (const it of available) sel.append(new Option(it.title, it.wid));
-    sel.disabled = !available.length;
+    const list = [...this.items.values()];
+    const missing = list.filter((it) => !placed.has(it.wid)), shown = list.filter((it) => placed.has(it.wid));
+    sel.replaceChildren(new Option("Add widget…", ""));
+    const group = (label, items, suffix) => {
+      if (!items.length) return;
+      const g = document.createElement("optgroup");
+      g.label = label;
+      for (const it of items) g.append(new Option(`${it.title}${suffix}`, it.wid));
+      sel.append(g);
+    };
+    group("Not on screen", missing, "");
+    group("Another copy", shown, " (copy)");
+  }
+
+  // ------------------------------------------------------------- widget settings (⚙)
+  openSettings(iid, anchor) {
+    this.closeSettings();
+    const it = this.items.get(base(iid));
+    const e = this.entry(iid) || {};
+    const pop = el("div", "popover w-pop");
+    pop.append(el("h3", "", it.title));
+    const views = Object.keys(it.views);
+    if (views.length > 1) {
+      pop.append(el("div", "w-pop-label", "Show as"));
+      const seg = el("div", "segments");
+      for (const v of views) {
+        const b = el("button", this.viewOf(iid) === v ? "on" : "", VIEW_NAMES[v] || v);
+        b.type = "button";
+        b.addEventListener("click", () => this.edit(() => { this.entry(iid).as = v === it.kind ? undefined : v; }));
+        seg.append(b);
+      }
+      pop.append(seg);
+    }
+    const defaults = it.views[this.viewOf(iid)].colors || [];
+    defaults.forEach((def, i) => {
+      pop.append(el("div", "w-pop-label", defaults.length > 1 ? `Colour: ${it.lineNames?.[i] || `line ${i + 1}`}` : "Colour"));
+      const row = el("div", "swatches");
+      const current = (e.colors || [])[i] || def;
+      for (const c of [...new Set([def, ...this.palette()])]) {
+        const b = el("button", `sw${c === current ? " on" : ""}`);
+        b.type = "button";
+        b.style.background = c;
+        b.title = c === def ? "Default colour" : c;
+        b.setAttribute("aria-label", b.title);
+        b.addEventListener("click", () => this.setColor(iid, i, c === def ? null : c, defaults.length));
+        row.append(b);
+      }
+      const pick = el("input");
+      pick.type = "color";
+      pick.value = /^#[0-9a-f]{6}$/i.test(current) ? current : "#888888";
+      pick.title = "Any colour";
+      pick.addEventListener("change", () => this.setColor(iid, i, pick.value, defaults.length));
+      row.append(pick);
+      pop.append(row);
+    });
+    if (views.length <= 1 && !defaults.length) pop.append(el("p", "hint", "Nothing to set for this widget."));
+    document.body.append(pop);
+    const r = anchor.getBoundingClientRect();
+    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 4))}px`;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth))}px`;
+    this.settingsPop = pop;
+  }
+
+  closeSettings() {
+    this.settingsPop?.remove();
+    this.settingsPop = null;
+  }
+
+  palette() {
+    const cs = getComputedStyle(document.documentElement);
+    return [1, 2, 3, 4, 5, 6, 7, 8].map((i) => cs.getPropertyValue(`--series-${i}`).trim()).concat(cs.getPropertyValue("--series-neutral").trim());
+  }
+
+  setColor(iid, i, color, n) {
+    this.edit(() => {
+      const e = this.entry(iid);
+      const colors = (e.colors || new Array(n).fill(null)).slice(0, n);
+      while (colors.length < n) colors.push(null);
+      colors[i] = color;
+      e.colors = colors.some(Boolean) ? colors : undefined;
+    });
   }
 
   // ------------------------------------------------------------- editing
@@ -324,23 +460,52 @@ export class Workspace {
     document.body.classList.toggle("editing-layout", on);
     this.els.edit.textContent = on ? "Done" : "Edit layout";
     this.els.edit.classList.toggle("active", on);
-    this.els.add.hidden = this.els.reset.hidden = !on;
+    for (const b of [this.els.add, this.els.reset, this.els.undo, this.els.redo]) b.hidden = !on;
     this.grid.setStatic(!on);
+    if (!on) this.closeSettings();
     this.renderTabs();
+    this.syncUndo();
   }
 
-  edit(fn) {                             // every user change goes through here: apply, then save
-    this.layout = JSON.parse(JSON.stringify(this.layout));
-    fn(this.layout);
+  pushUndo() {
+    this.undoStack.push(clone(this.layout));
+    if (this.undoStack.length > UNDO_MAX) this.undoStack.shift();
+    this.redoStack = [];
+    this.syncUndo();
+  }
+
+  undo() { this.step(this.undoStack, this.redoStack); }
+  redo() { this.step(this.redoStack, this.undoStack); }
+
+  step(from, to) {
+    if (!from.length) return;
+    to.push(clone(this.layout));
+    this.layout = from.pop();
     this.saved = true;
+    this.closeSettings();
     this.render();
     this.scheduleSave();
   }
 
-  removeItem(wid) {
+  syncUndo() {
+    this.els.undo.disabled = !this.undoStack.length;
+    this.els.redo.disabled = !this.redoStack.length;
+  }
+
+  edit(fn) {                             // every user change goes through here: undoable, then saved
+    this.pushUndo();
+    this.layout = clone(this.layout);
+    fn(this.layout);
+    this.saved = true;
+    this.closeSettings();
+    this.render();
+    this.scheduleSave();
+  }
+
+  removeItem(iid) {
     this.edit((l) => {
-      for (const w of l.workspaces) delete w.items[wid];
-      l.removed = [...new Set([...(l.removed || []), wid])];
+      for (const w of l.workspaces) delete w.items[iid];
+      if (!this.placed().has(base(iid))) l.removed = [...new Set([...(l.removed || []), base(iid)])];
     });
   }
 
@@ -348,7 +513,9 @@ export class Workspace {
     const it = this.items.get(wid);
     this.edit((l) => {
       l.removed = (l.removed || []).filter((x) => x !== wid);
-      l.workspaces.find((w) => w.id === this.activeId()).items[wid] = { auto: true, w: it.w, h: it.h };
+      let iid = wid, n = 1;
+      while (l.workspaces.some((w) => w.items[iid])) iid = `${wid}#${++n}`;    // a copy gets its own key
+      l.workspaces.find((w) => w.id === this.activeId()).items[iid] = { auto: true, w: it.kind === "plot" ? 6 : 2, h: it.views[it.kind].h };
     });
   }
 
@@ -371,15 +538,18 @@ export class Workspace {
     if (!confirm(`Delete workspace "${w.name}"? Its widgets can be added back elsewhere.`)) return;
     this.edit((l) => {
       const gone = l.workspaces.find((x) => x.id === w.id);
-      l.removed = [...new Set([...(l.removed || []), ...Object.keys(gone.items)])];
       l.workspaces = l.workspaces.filter((x) => x.id !== w.id);
+      const still = new Set();
+      for (const x of l.workspaces) for (const iid of Object.keys(x.items)) still.add(base(iid));
+      l.removed = [...new Set([...(l.removed || []), ...Object.keys(gone.items).map(base).filter((b) => !still.has(b))])];
     });
   }
 
   reset() {
-    if (!confirm("Go back to the automatic layout for this device? Your arrangement is discarded.")) return;
+    if (!confirm("Go back to the automatic layout for this device? (Undo brings your arrangement back.)")) return;
     clearTimeout(this.saveTimer);        // a save still waiting must not bring it back
-    this.layout = autoLayout(this.items);
+    this.pushUndo();
+    this.layout = autoLayout(this.items, this.rows());
     this.saved = false;
     this.render();
     this.send({ type: "layout_save", key: this.key, layout: null });
@@ -396,8 +566,10 @@ export class Workspace {
     if (this.narrow()) return;          // one-column positions are not the real layout
     const ws = this.active();
     for (const node of this.grid.engine.nodes) {
-      const wid = node.el?.dataset.wid;
-      if (wid && ws.items[wid]) ws.items[wid] = { x: node.x, y: node.y, w: node.w, h: node.h };
+      const iid = node.el?.dataset.wid;
+      if (!iid || !ws.items[iid]) continue;
+      const { auto, ...keep } = ws.items[iid];                // keep "as" and "colors"
+      ws.items[iid] = { ...keep, x: node.x, y: node.y, w: node.w, h: node.h };
     }
   }
 

@@ -68,7 +68,8 @@ class Compat(unittest.TestCase):
     def test_not_values(self):
         for line in ["Self Test: 0x0000 (OK = 0x0000)", "Product Number: 0x08010301", "0.512000",
                      "[0.5120 ", "Blower M1 is set ", "[SFM id: 3a]", "Set humidity to 50",
-                     "----Report_Before_Lung----"]:
+                     "----Report_Before_Lung----", "[SHT4 id: 333599720]", "[SFM id: 1228]",
+                     "Serial number: 12345", "FW version: 2.1"]:
             self.assertEqual(self.values(line), {}, line)
 
     def test_errors_and_warnings(self):
@@ -88,6 +89,11 @@ class Compat(unittest.TestCase):
         self.assertEqual(self.values("Blower M1 is set "), {})
         self.assertEqual(self.values("Flow PID updated: Kp=1.200 Ki=0.100 Kd=0.000"),
                          {"kp": 1.2, "ki": 0.1, "kd": 0.0})
+
+    def test_id_word_only_as_a_word(self):
+        # "id" inside a word (PID, humidity) is not an identity label.
+        self.assertEqual(self.values("[pidFlow = 12.5]"), {"pidflow": 12.5})
+        self.assertEqual(self.values("Humidity: 45.2"), {"humidity": 45.2})
 
     def test_slug(self):
         self.assertEqual(slug("Current Flow"), "current_flow")

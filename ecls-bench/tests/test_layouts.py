@@ -51,10 +51,8 @@ def free_port():
 class Messages(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.ui = free_port()
-        app = make_app(None)
         tmp = Path(tempfile.mkdtemp())
-        app[HUB].log_dir = tmp / "logs"
-        app[HUB].layouts = LayoutStore(tmp / "layouts")
+        app = make_app(None, data_dir=tmp)
         self.runner = web.AppRunner(app)
         await self.runner.setup()
         await web.TCPSite(self.runner, "127.0.0.1", self.ui).start()

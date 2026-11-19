@@ -35,10 +35,14 @@ python -m venv .venv
 **macOS:** `.venv/bin/python -m ecls_remote`
 **Windows:** `.venv\Scripts\python -m ecls_remote`
 
-A browser tab opens at `http://localhost:8750/`. Leave the terminal open; Ctrl+C stops it.
+A browser tab opens at `http://localhost:8750/`. Leave the terminal open. To stop: the **⏻**
+button (top right) or Ctrl+C in the terminal. The **?** button opens step-by-step help.
 Options: `--port 8751` (if 8750 is taken), `--no-browser`, `--tcp-port 0` (no Wi-Fi listener).
 
 ## 3. Use it with Rui's firmware over USB
+
+Full step-by-step guide (flashing, sensor wiring, what you should see, simulating it on macOS and
+Windows, troubleshooting): **[docs/USB_SETUP.md](docs/USB_SETUP.md)**. The short version:
 
 1. Flash Rui's firmware as usual (no changes needed) and connect the Nucleo's **ST-LINK USB**
    port (the one CubeIDE uses) to the PC.
@@ -54,36 +58,56 @@ Options: `--port 8751` (if 8750 is taken), `--no-browser`, `--tcp-port 0` (no Wi
      Flow Setpoint as its dashed target. PID terms, PWM etc. go to the **Diagnostics** tab.
    - Warning/error lines (`[Sensor Warning: …]`, `CO2 Error: 3`) appear amber/red in the
      **Terminal**, never as plot data.
-   - **Controls** for his commands (it recognises his firmware from its output):
+   - **Controls** for her commands (it recognises her firmware from its output):
      tEGCO2, Manual sweep, Sweep back to AUTO, Flow PID gains.
-5. To change something: press **Arm** (top right; it locks again after 60 s without use), set the
-   value, press **Set**. It says "confirmed" only when his firmware prints its reply
-   (`Target EGCO2 = 42.000 mmHg`). Big changes, and changes while the current value is unknown,
-   ask first. Every attempt is listed in the **Commands** tab and in `logs/commands-<date>.csv`.
+5. To change something: press **Controls locked** (top right) to unlock (they lock again after
+   60 s without use), set the value, press **Set**. It says "confirmed" only when her firmware
+   prints its reply (`Target EGCO2 = 42.000 mmHg`). Big changes, mode/switch changes, and changes
+   while the current value is unknown ask first. Her firmware never reports its targets by
+   itself, so a control shows "not reported" (or "last sent …") until it replies. Every attempt is listed in the **Commands** tab and in `logs/commands-<date>.csv`.
 
-   > ⚠️ His firmware doesn't range-check its inputs, so the limits in
-   > `ecls_remote/profiles/rui_ecls.json` are the only guard. Sweep (0.7–20 LPM) comes from his
+   > ⚠️ Her firmware doesn't range-check its inputs, so the limits in
+   > `ecls_remote/configs/rui_ecls.json` are the only guard. Sweep (0.7–20 LPM) comes from her
    > `control.h`; **tEGCO2 (20–60 mmHg) and the PID gain limits are placeholders: confirm them
    > with Rui** before relying on them. Those controls say "Limits not yet confirmed".
 
-6. You can also type his commands directly in the **Terminal** tab (tick **raw**):
+6. You can also type her commands directly in the **Terminal** tab (tick **raw**):
    `[SetEGCO2]40`, `[SetSweep]4`, `[PID]1.2 0.1 0`, `[AutoSweep]`. The terminal does not
    ask for Arm or check ranges: it is an engineering tool.
 
+### Device configs (names, units, plots, controls without changing firmware)
+
+What the screen shows for her firmware (names, units, ranges, which values share a plot, the
+gauge, the controls) comes from a **device config**, a JSON file on the PC. The default is
+`ecls_remote/configs/rui_ecls.json` and is picked automatically when her output is recognised.
+To change it: **Links > Device config**, **Download**, edit, **Upload…**. A file with mistakes
+is refused with a list of what to fix. The same works for any other device. Format:
+[docs/CONFIG.md](docs/CONFIG.md).
+
 ### Recording and replay
 
-- **Record** (top right) starts a recording; name it if you like. While recording, a note box
-  appears in the toolbar: notes are timestamped and drawn as N1, N2… markers on the plots.
-- Each recording is a folder in `recordings/`: `samples.csv` (every value), `samples_wide.csv`
-  (one column per channel, for Excel), `events.csv` (notes, commands, warnings), `session.json`.
+- **Record** (top right) opens a small panel: a name, and the folder to save in (**Choose…** opens
+  a folder browser: click through folders, **+ New folder**, **Use this folder**). **Start recording**.
+- **Backing up to Dropbox:** install the Dropbox desktop app and sign in; it creates a Dropbox
+  folder on the PC and uploads whatever is put in it. Choose a folder inside it as the recordings
+  folder (the folder browser shows a **Dropbox** shortcut once the app is installed). ECLS-Remote
+  needs no Dropbox account or login itself. OneDrive and Google Drive work the same way.
+- While recording, press **+ Note** and click the moment on any plot, then type. Notes show as
+  N1, N2… markers; the **Notes** tab lists them with their times (click one to jump there).
+  Control changes appear as blue markers on the plots they concern.
+- Each recording is a folder: `samples.csv` (every value), `samples_wide.csv` (one column per
+  channel, for Excel), `events.csv` (notes, commands, warnings), `session.json`.
+- Scroll with the mouse wheel over a plot to look back in time while it keeps recording;
+  **Back to live** returns.
 - **Recordings** tab (drawer) > **Replay** shows it again on the same screen, with play, speed
   and a time slider. Controls are disabled during replay.
 
 ### Arranging the screen
 
-**Edit layout** (toolbar): drag and resize widgets, remove (x) and re-add them, add workspaces
-(tabs). **Done** freezes it again. It is saved for that device in `layouts/`. **Reset layout**
-goes back to the automatic one.
+**Edit layout** (toolbar): drag and resize widgets, remove (×) and re-add them (also a second
+copy), **⚙** to show a value as a tile, gauge or plot and to change its colour, **Undo** /
+Ctrl+Z, add workspaces (tabs). **Done** freezes it again. It is saved for that device in
+`layouts/`. **Reset layout** goes back to the automatic one.
 
 ### Without hardware
 
@@ -91,8 +115,10 @@ Simulators, in a second terminal:
 ```
 .venv/bin/python -m ecls_remote.sim --style ecls              # bench with a descriptor, over "Wi-Fi"
 .venv/bin/python -m ecls_remote.sim --style lab --unframed --pty   # Rui's firmware on a fake USB port (macOS)
+.venv\Scripts\python -m ecls_remote.sim --style lab --unframed --serial COM11   # Windows, with a com0com pair
 ```
-(Windows: `.venv\Scripts\python`; `--pty` is macOS/Linux only.)
+(`--pty` is macOS/Linux only; on Windows `--serial` uses one end of a virtual COM-port pair, see
+[docs/USB_SETUP.md](docs/USB_SETUP.md#7-simulate-it-without-a-board).)
 
 ---
 
@@ -104,8 +130,8 @@ Rui's main loop, `tests/test_rui_link.py`), but has **not run on the board yet**
 1. **Add the link to Rui's firmware**, following [docs/RUI_INTEGRATION.md](docs/RUI_INTEGRATION.md):
    - CubeMX: enable USART6 (PG14 TX / PG9 RX, 115200, global interrupt) and PD4 as `ESP_RST`
      (output, open drain, high), the same as `firmware/tcp_ex1`.
-   - Paste the segments from `firmware/rui_link/rui_link_snippets.c` into his `main.c` and
-     `usart.c` (marked USER CODE sections; his own code changes in 4 small places).
+   - Paste the segments from `firmware/rui_link/rui_link_snippets.c` into her `main.c` and
+     `usart.c` (marked USER CODE sections; her own code changes in 4 small places).
    - Put the Wi-Fi name, password and the PC's address (shown in ECLS-Remote's footer as
      `PC_HOST = …`) in segment R-C.
 2. **Run the 7-point bench checklist** at the end of RUI_INTEGRATION.md: link comes up, plots
@@ -113,14 +139,15 @@ Rui's main loop, `tests/test_rui_link.py`), but has **not run on the board yet**
    is closed, hotspot off/on, Nucleo reset.
 3. **On Windows**, allow ECLS-Remote through the firewall the first time (private networks),
    or the ESP32 can't connect to port 3333.
-4. **Confirm the control limits with Rui** (tEGCO2, PID gains) in `profiles/rui_ecls.json`.
+4. **Confirm the control limits with Rui** (tEGCO2, PID gains) in `ecls_remote/configs/rui_ecls.json`.
 5. **Check the data rate** you actually need. The link carries ~10–20 lines/s comfortably at
    115200 baud with blocking UART sends; faster needs interrupt/DMA sending (and possibly a
    binary mode).
 
 Optional after that:
-- **Descriptor for Rui's firmware** (docs/DESCRIPTOR.md): proper units and ranges, gauges,
-  without the PC-side profile. `firmware/descriptor/descriptor_snippets.c` shows how.
+- **Descriptor for Rui's firmware** (docs/DESCRIPTOR.md), only if the description should
+  travel with the firmware; the device config already gives units, ranges and gauges.
+  `firmware/descriptor/descriptor_snippets.c` shows how.
 - **Phase 5 + descriptor on `firmware/tcp_ex1`**: the repo copy of `main.c` doesn't contain
   Phase 5 yet (`firmware/phase5/phase5_snippets.c`).
 
@@ -131,16 +158,21 @@ Optional after that:
 | Path | What |
 |---|---|
 | `ecls_remote/` | the app (Python server + browser page) |
-| `ecls_remote/profiles/` | controls for firmware without a descriptor (Rui's) |
+| `ecls_remote/configs/` | built-in device configs (Rui's firmware); uploaded ones go in `configs/` |
 | `firmware/rui_link/` | Wi-Fi link snippets for Rui's firmware |
 | `firmware/descriptor/` | descriptor snippets (self-describing firmware) |
 | `firmware/phase5/`, `firmware/tcp_ex1/` | the ESP32 link work (Phases 1–5) |
 | `firmware/lab_reference/` | Rui's firmware (copy of origin/master, read-only) |
-| `docs/` | LINK.md (link), DESCRIPTOR.md (protocol), RUI_INTEGRATION.md, PLATFORM_PLAN.md, UI_REVIEW.md |
+| `docs/` | USB_SETUP.md (USB guide + simulation), LINK.md (link), DESCRIPTOR.md (protocol), CONFIG.md (device configs), RUI_INTEGRATION.md, PLATFORM_PLAN.md, UI_REVIEW.md |
 | `tests/` | `.venv/bin/python -m unittest discover -s tests -t .` |
-| `logs/`, `recordings/`, `layouts/` | created when used; not in git |
+| `logs/`, `recordings/`, `layouts/`, `configs/`, `ecls-remote-settings.json` | created when used; not in git |
 
 ## Version history
+
+- **Unreleased (dev_logger, 2026-11-19)**: tested over USB on the real board. Device configs (JSON
+  on the PC, docs/CONFIG.md) replace profiles; **Forget** for offline links; leaner default
+  layout; narrow plots fixed; id/serial lines no longer plotted; simulator `--serial PORT`
+  (Windows); USB guide docs/USB_SETUP.md.
 
 - **1.0.0** (2026-10-19): first version. USB serial and Wi-Fi (TCP) links with Phase 5 framing;
   compat adapter for printf firmware; device descriptor v1; live plots with targets, tiles,

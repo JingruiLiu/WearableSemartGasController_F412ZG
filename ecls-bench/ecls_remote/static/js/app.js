@@ -1,9 +1,11 @@
 // Page entry point: wires the server link to the dashboard, the drawer and its panels.
 
 import { CommandLog } from "./commandlog.js";
+import { ConfigPanel } from "./configpanel.js";
 import { ControlPanel } from "./controlpanel.js";
 import { Dashboard } from "./dashboard.js";
 import { RecordingUI } from "./recording.js";
+import { commandMark } from "./replay.js";
 import { renderLinks } from "./links.js";
 import { Store } from "./store.js";
 import { Terminal } from "./terminal.js";
@@ -29,10 +31,11 @@ function sendRequest(msg) {
 }
 
 // The big-change question. Resolves true only if "Change it" was pressed.
-function confirmDialog(title, detail) {
+function confirmDialog(title, detail, okLabel = "Change it") {
   const dlg = $("confirm-dialog");
   $("confirm-title").textContent = title;
   $("confirm-detail").textContent = detail;
+  $("confirm-ok").textContent = okLabel;
   dlg.returnValue = "cancel";
   dlg.showModal();
   $("confirm-ok").focus();
@@ -43,9 +46,17 @@ const panel = new ControlPanel(sendRequest, confirmDialog);
 const dashboard = new Dashboard({
   window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
   layout: { grid: $("grid"), tabs: $("ws-tabs"), edit: $("layout-edit"), add: $("layout-add"),
-            reset: $("layout-reset"), empty: $("empty") },
+            reset: $("layout-reset"), undo: $("layout-undo"), redo: $("layout-redo"), empty: $("empty") },
 }, store, panel, (msg) => link.send(msg));
 link.on("layout", (msg) => dashboard.workspace.receive(msg));
+
+// ------------------------------------------------------------ device configs
+const configs = new ConfigPanel({
+  sid: $("cfg-sid"), choice: $("cfg-choice"), upload: $("cfg-upload"), download: $("cfg-download"),
+  file: $("cfg-file"), status: $("cfg-status"), errors: $("cfg-errors"), delete: $("cfg-delete"),
+}, (msg) => link.send(msg), confirmDialog);
+link.on("configs", (msg) => configs.setConfigs(msg.list));
+link.on("config_result", (msg) => configs.show(msg));
 
 // ------------------------------------------------------- recording + replay
 // In replay the screen shows the recording; live data keeps arriving (and recording, if on)
@@ -54,14 +65,29 @@ let mode = "live";
 let replayTimer = null;
 const liveStore = store;
 const recording = new RecordingUI({
-  record: $("rec-btn"), noteForm: $("note-form"), noteText: $("note-text"),
+  record: $("rec-btn"), recPop: $("rec-pop"), recName: $("rec-name"), recFolder: $("rec-folder"),
+  recChoose: $("rec-choose"), recCancel: $("rec-cancel"), recError: $("rec-error"),
+  fb: $("fb"), fbPath: $("fb-path"), fbList: $("fb-list"), fbShortcuts: $("fb-shortcuts"),
+  fbUp: $("fb-up"), fbNew: $("fb-new"), fbUse: $("fb-use"),
+  noteBtn: $("note-btn"), notePop: $("note-pop"), noteText: $("note-text"), noteWhen: $("note-when"),
+  noteCancel: $("note-cancel"), notesList: $("notes-list"), notesEmpty: $("notes-empty"), toast: $("toast"),
   list: $("rec-list"), listEmpty: $("rec-empty"), where: $("rec-where"), refresh: $("rec-refresh"),
   bar: $("replay-bar"), barName: $("replay-name"), play: $("replay-play"), speed: $("replay-speed"),
   scrub: $("replay-scrub"), time: $("replay-time"), exit: $("replay-exit"),
 }, {
   send: (msg) => link.send(msg),
   layoutKey: () => dashboard.workspace.key,
+  view: dashboard.view,
   setNotes: (notes) => { dashboard.view.notes = notes; dashboard.view.redraw(); },
+  // Show moment t in the middle of the plots (a note clicked in the Notes tab).
+  jumpTo(t) {
+    const v = dashboard.view;
+    v.zoom = null;
+    if (v.replay) { v.replay.play(false); v.replay.seek(t + v.windowMs / 2); return; }
+    if (!v.paused) dashboard.setPaused(true);
+    v.pausedAt = Math.min(Date.now(), t + v.windowMs / 2);
+    v.redraw();
+  },
   enterReplay(replay) {
     mode = "replay";
     document.body.classList.add("replaying");
@@ -71,10 +97,11 @@ const recording = new RecordingUI({
     dashboard.view.replay = replay;
     dashboard.view.zoom = null;
     dashboard.view.notes = replay.notes;
+    dashboard.view.commands = replay.commands;
     dashboard.workspace.setReplay(true, replay.info.layout);
     showReplaySessions(replay);
     dashboard.workspace.rebuildContents();            // every widget reads the recording now
-    $("device").textContent = `Replay: ${replay.info.name}`;
+    renderDevices();
     replayTimer = setInterval(() => showReplaySessions(replay), 300);   // controls follow the cursor
   },
   exitReplay() {
@@ -84,6 +111,7 @@ const recording = new RecordingUI({
     panel.replay = false;
     dashboard.setStore(liveStore);
     dashboard.view.replay = null;
+    dashboard.view.commands = liveCommands;
     dashboard.workspace.setReplay(false);
     showLiveSessions();
     dashboard.workspace.rebuildContents();
@@ -91,6 +119,19 @@ const recording = new RecordingUI({
   },
 });
 link.on("recording", (msg) => recording.status(msg));
+link.on("settings", (msg) => recording.settings(msg));
+link.on("dir", (msg) => recording.dir(msg));
+
+// Confirmed control changes, drawn as markers on the plots they concern.
+const liveCommands = [];
+dashboard.view.commands = liveCommands;
+link.on("cmdlog", (msg) => {
+  for (const e of msg.entries) {
+    if (e.state !== "confirmed" || liveCommands.some((c) => c.key === `${e.sid}|${e.n}`)) continue;
+    liveCommands.push({ key: `${e.sid}|${e.n}`, ...commandMark(e.t, e.sid, e) });
+  }
+  dashboard.view.redraw();
+});
 document.querySelector('.drawer .tab[data-tab="recordings"]').addEventListener("click", () => recording.refreshList());
 
 function showReplaySessions(replay) {
@@ -112,15 +153,27 @@ link.on("arm", (msg) => {
   btn.classList.toggle("armed", armed);
   btn.setAttribute("aria-pressed", String(armed));
   const m = Math.floor(msg.remaining / 60), sec = String(msg.remaining % 60).padStart(2, "0");
-  btn.querySelector(".label").textContent = armed ? `Armed ${m}:${sec}` : "Locked";
-  btn.title = armed ? "Controls are live. Click to lock now." :
+  btn.querySelector(".label").textContent = armed ? `Controls unlocked ${m}:${sec}` : "Controls locked";
+  btn.title = armed ? "Controls are live. Click to lock them now." :
     `Controls are locked. Arm to change values; they lock again after ${msg.period} s without use.`;
   panel.setArmed(armed);
 });
 $("arm-btn").addEventListener("click", () => link.send({ type: "arm", on: !armed }));
 
+// ------------------------------------------------------------- help + quit
+$("help-btn").addEventListener("click", () => $("help-dialog").showModal());
+$("help-close").addEventListener("click", () => $("help-dialog").close());
+$("help-dialog").addEventListener("click", (e) => { if (e.target === $("help-dialog")) $("help-dialog").close(); });
+$("quit-btn").addEventListener("click", async () => {
+  const rec = recording.state.active ? " The recording is stopped and saved first." : "";
+  if (await confirmDialog("Quit ECLS-Remote?", `This stops the program on this PC.${rec}`, "Quit")) {
+    link.send({ type: "quit" });
+  }
+});
+link.on("bye", () => { $("bye").hidden = false; });
+
 // ---------------------------------------------------------- server connection
-const LABELS = { connecting: "Connecting…", open: "Server connected", closed: "Server offline" };
+const LABELS = { connecting: "Server: connecting…", open: "Server", closed: "Server not running" };
 link.onState((state) => {
   $("link").dataset.state = state;
   $("link").querySelector(".label").textContent = LABELS[state];
@@ -128,17 +181,20 @@ link.onState((state) => {
 });
 
 link.on("hello", (msg) => {
+  $("bye").hidden = true;
   // Fresh start (also after the server restarted): drop what the old server sent.
   term.clear();
   liveStore.clear();
   cmdlog.clear();
   tcp = msg.tcp;
-  $("server-info").textContent = `server: ECLS-Remote ${msg.version}`;
+  $("server-info").textContent = `ECLS-Remote ${msg.version}`;
+  $("version").textContent = `v${msg.version}`;
   $("tcp-info").textContent = tcp.port ? `device link: TCP port ${tcp.port}, PC_HOST = ${tcp.ip}` : "device link: TCP off";
 });
 
 link.on("term", (msg) => term.add(msg.sid, msg.items, shortName(msg.sid)));
 link.on("samples", (msg) => liveStore.add(msg.sid, msg.data));
+link.on("forgotten", (msg) => liveStore.forget(msg.sid));
 
 // Short tag for terminal lines: "WiFi", or the last part of the serial port name.
 function shortName(sid) {
@@ -148,9 +204,11 @@ function shortName(sid) {
 link.on("sessions", (msg) => {
   sessions = msg.list;
   if (mode === "live") showLiveSessions();
-  renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }));
+  renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }),
+              (sid) => link.send({ type: "forget", sid }));
+  configs.setSessions(sessions);
   const live = sessions.filter((s) => s.connected);
-  if (mode === "live") $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
+  renderDevices();
   $("link-summary").textContent = sessions.map(summaryText).join("   ·   ");
   fillSelect($("term-filter-sid"), [["", "All links"], ...sessions.map((s) => [s.sid, s.label])]);
   const before = $("send-sid").value;
@@ -161,14 +219,44 @@ link.on("sessions", (msg) => {
 function showLiveSessions() {
   const names = new Map(sessions.map((s) => [s.sid, s.profile ? `${s.profile} (${shortName(s.sid)})` : deviceName(s)]));
   dashboard.setSessions(sessions, panel.setSessions(sessions, names));
-  const live = sessions.filter((s) => s.connected);
-  $("device").textContent = live.length ? live.map(deviceName).join(", ") : "No device";
+  renderDevices();
+}
+
+// One chip per device in the header: its name and whether data is actually arriving. (The
+// "Server" dot only says whether this page reaches the ECLS-Remote program, not the device.)
+function renderDevices() {
+  const box = $("devices");
+  const chips = [];
+  if (mode === "replay") {
+    chips.push(["replay", `Replay: ${recording.replay?.info.name ?? ""}`, "Showing a recording; live data continues in the background"]);
+  } else {
+    for (const s of sessions) {
+      if (!s.connected && !Object.keys(s.channels).length) continue;          // never used
+      const idle = s.stats.idle_s;
+      const [state, what] = !s.connected ? ["off", "offline"]
+        : idle === null || idle > 3 ? ["quiet", "connected, no data"] : ["on", "receiving"];
+      chips.push([state, `${deviceName(s)}: ${what}`, s.connected ? `${s.label}, last data ${idle ?? "–"} s ago` : `${s.label} is not connected`]);
+    }
+  }
+  if (!chips.length) chips.push(["none", "No device connected", "Connect one in the Links tab (bottom), or let the ESP32 dial in"]);
+  const key = JSON.stringify(chips);
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.replaceChildren(...chips.map(([state, text, title]) => {
+    const c = document.createElement("span");
+    c.className = `device-chip ${state}`;
+    c.title = title;
+    c.innerHTML = '<span class="dot"></span>';
+    c.append(text);
+    return c;
+  }));
 }
 
 // "ECLS bench 0.3.0 (Wi-Fi)" once the device has described itself, else the link's name.
 function deviceName(s) {
   const d = s.desc_state === "ok" && s.descriptor;
-  return d ? `${d.name} ${d.fw}`.trim() + ` (${shortName(s.sid)})` : s.label;
+  if (d) return `${d.name} ${d.fw}`.trim() + ` (${shortName(s.sid)})`;
+  return s.profile ? `${s.profile} (${shortName(s.sid)})` : s.label;
 }
 
 // Link health in one line, visible even when the drawer is collapsed.

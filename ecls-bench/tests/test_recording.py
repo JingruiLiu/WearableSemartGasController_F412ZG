@@ -26,10 +26,9 @@ def free_port():
 class Recording(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.ui, self.tcp = free_port(), free_port()
-        app = make_app(self.tcp)
         self.tmp = Path(tempfile.mkdtemp())
+        app = make_app(self.tcp, data_dir=self.tmp)
         hub = app[HUB]
-        hub.log_dir = self.tmp / "logs"
         hub.rec_root = self.tmp / "recordings"
         self.runner = web.AppRunner(app)
         await self.runner.setup()
@@ -68,7 +67,8 @@ class Recording(unittest.IsolatedAsyncioTestCase):
         await self.ws.send_json({"type": "arm", "on": True})
         await self.ws.send_json({"type": "control", "sid": "tcp", "id": "TSWEEP", "value": 3, "req": 1})
         await self.wait_for(lambda m: m["type"] == "cmdlog" and any(e["state"] == "confirmed" for e in m["entries"]))
-        await self.ws.send_json({"type": "control", "sid": "tcp", "id": "BLOWER2", "value": "idle", "req": 2})
+        await self.ws.send_json({"type": "control", "sid": "tcp", "id": "BLOWER2", "value": "idle", "req": 2,
+                                 "confirmed": True})
         await asyncio.sleep(1.0)
         await self.ws.send_json({"type": "record_stop"})
         done = await self.wait_for(lambda m: m["type"] == "recording" and not m["active"])

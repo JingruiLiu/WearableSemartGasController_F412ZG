@@ -39,8 +39,11 @@ async def serve(host: str, port: int, tcp_port: int | None, open_browser: bool) 
               f"PC_HOST on the STM32 should be {local_ip()}", flush=True)
     if open_browser:
         webbrowser.open(url)
+    stop = asyncio.Event()
+    app[HUB].quit_hook = stop.set      # the Quit button in the page
     try:
-        await asyncio.Event().wait()   # run until Ctrl+C
+        await stop.wait()              # run until Ctrl+C or Quit
+        print("Stopped from the web page (Quit).", flush=True)
     finally:
         await runner.cleanup()
 

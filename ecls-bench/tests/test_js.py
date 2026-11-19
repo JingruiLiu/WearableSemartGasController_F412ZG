@@ -21,6 +21,9 @@ class BrowserCode(unittest.TestCase):
     def test_controls_stay_disabled_during_replay(self):
         self.run_js("controlpanel_replay.test.mjs", "controlpanel.js")
 
+    def test_store_keeps_time_order(self):
+        self.run_js("store_order.test.mjs", "store.js")
+
     def test_channel_grouping(self):
         self.run_js("groups.test.mjs", "groups.js")
 

@@ -15,9 +15,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__, controls
+from . import __version__, config, controls
 from .layouts import LayoutStore
 from .recorder import Recording
+from .settings import Settings, list_dir, make_dir, shortcuts
 from .session import Session, _public
 from .transports import serial_port
 from .transports.tcp import TcpServer, local_ip
@@ -33,16 +34,20 @@ def _columns(points) -> list:
 
 class Hub:
     def __init__(self, tcp_port: int | None, log_dir: Path | None = None):
-        self.profiles = controls.load_profiles()
         # Arm-to-edit: one switch for the whole screen. Controls are refused unless armed;
         # it switches itself off ARM_S after the last change (or when asked).
         self.armed_until = 0.0          # monotonic time; 0 = locked
         self.log_dir = log_dir if log_dir is not None else Path.cwd() / "logs"
         self.layouts = LayoutStore(self.log_dir.parent / "layouts")
-        self.rec_root = self.log_dir.parent / "recordings"
+        self.settings = Settings(self.log_dir.parent / "ecls-remote-settings.json")
+        self.default_rec_root = self.log_dir.parent / "recordings"
+        # Device configs: built-in ones plus those uploaded from the page (saved in configs/).
+        self.config_dir = self.log_dir.parent / "configs"
+        self.profiles, self.config_problems = config.load_all(self.config_dir)
         self.recording = None           # the Recording being written, or None
         self.rec_states = {}            # sid -> MODE/SW states already written
         self.rec_msg_t = 0.0            # when the recording status last went to the browsers
+        self.quit_hook = None           # set by __main__: stops the program (Quit button)
         self.clients = set()
         self.sessions = {}               # sid -> Session
         self.serial_links = {}           # sid -> SerialLink (open ports only)
@@ -77,6 +82,11 @@ class Hub:
         if sid not in self.sessions:
             s = Session(sid, transport, label, self.profiles)
             s.log_hook = self.write_command_log
+            for problem in self.config_problems:
+                s.note("warn", f"config not loaded: {problem}")
+            choice = (self.settings.get("device_configs") or {}).get(sid, "auto")
+            if choice != "auto":
+                s.choose_config(choice)             # remembered from last time for this link
             self.sessions[sid] = s
         return self.sessions[sid]
 
@@ -88,13 +98,27 @@ class Hub:
         return {"type": "arm", "remaining": self.armed_s(), "period": controls.ARM_S}
 
     # ------------------------------------------------------------- recording
+    @property
+    def rec_root(self) -> Path:
+        chosen = self.settings.get("recordings_dir")
+        return Path(chosen) if chosen else self.default_rec_root
+
+    @rec_root.setter
+    def rec_root(self, path):           # tests point it at a temporary folder
+        self.default_rec_root = Path(path)
+        self.settings.data["recordings_dir"] = None
+
+    def _settings_msg(self) -> dict:
+        return {"type": "settings", "recordings_dir": str(self.rec_root.resolve())}
+
     @staticmethod
     def device_info(s) -> dict:
         """What a device looked like, for session.json (replay rebuilds the screen from it)."""
         d = s.descriptor if s.desc_state == "ok" else None
         return {"name": f"{d['name']} {d['fw']}".strip() if d else (s.profile["name"] if s.profile else s.label),
                 "link": s.label, "transport": s.transport, "descriptor": d,
-                "profile": s.profile["name"] if s.profile else None, "channels": s.channels,
+                "profile": s.profile["name"] if s.profile else None, "config": s.config_desc(),
+                "channels": s.channels,
                 "controls": [{k: v for k, v in c.items() if k != "value"} for c in s.controls()],
                 "started_at": s.started_at}
 
@@ -105,9 +129,14 @@ class Hub:
         return {"type": "recording", "active": True, "name": r.name, "started_ms": r.started_ms,
                 "samples": r.samples, "notes": r.notes}
 
-    async def record_start(self, name: str, layout_key):
+    async def record_start(self, name: str, layout_key, folder: str | None = None):
         if self.recording:
             return
+        if folder:
+            err = self.use_folder(folder)
+            if err:
+                await self.broadcast({"type": "recording", "active": False, "error": err})
+                return
         devices = {sid: self.device_info(s) for sid, s in self.sessions.items() if s.channels}
         layout = self.layouts.load(layout_key) if layout_key else None
         try:
@@ -133,6 +162,19 @@ class Hub:
         if error:
             msg["error"] = error
         await self.broadcast(msg)
+
+    def use_folder(self, folder: str) -> str | None:
+        """Make `folder` the recordings folder (created if needed). Returns why not, or None."""
+        p = Path(folder).expanduser()
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+            probe = p / ".ecls-remote-write-test"
+            probe.write_text("ok")
+            probe.unlink()
+        except OSError as e:
+            return f"can't write to {p}: {e.strerror or e}"
+        self.settings.set("recordings_dir", str(p.resolve()))
+        return None
 
     def _record(self, s, fresh_data, items):
         """Called from the pump with what is about to go to the browsers."""
@@ -169,7 +211,9 @@ class Hub:
             to = e["to"] if not isinstance(e["to"], float) else controls.fmt(e["to"])
             self.recording.add_event(e["sid"], "command",
                                      f"{e['label']}: {e['from']} -> {to} ({e['text'] or 'not sent'}) {e['state']}"
-                                     f"{' ' + e['reason'] if e['reason'] else ''}".strip())
+                                     f"{' ' + e['reason'] if e['reason'] else ''}".strip(),
+                                     data={"id": e["id"], "label": e["label"], "kind": e.get("kind"),
+                                           "report": e.get("report"), "to": e["to"], "state": e["state"]})
 
     # ------------------------------------------------------- to the browser
     async def _send(self, ws, msg: dict):
@@ -181,6 +225,69 @@ class Hub:
     async def broadcast(self, msg: dict):
         for ws in list(self.clients):
             await self._send(ws, msg)
+
+    # --------------------------------------------------------------- configs
+    def _configs_msg(self) -> dict:
+        return {"type": "configs", "list": [config.summary(c) for c in self.profiles]}
+
+    def config_text(self, file: str):
+        """The file of a known config, for Download (only known configs, nothing else on disk)."""
+        cfg = next((c for c in self.profiles if c["file"] == file), None)
+        return cfg["text"] if cfg else None
+
+    def _remember_choice(self, sid: str, choice: str):
+        chosen = dict(self.settings.get("device_configs") or {})
+        if choice == "auto":
+            chosen.pop(sid, None)
+        else:
+            chosen[sid] = choice
+        self.settings.set("device_configs", chosen)
+
+    def config_upload(self, sid: str, filename: str, text: str) -> dict:
+        """Check an uploaded config, save it in configs/, and use it for that link."""
+        try:
+            cfg = config.parse(text, source="uploaded")
+        except config.ConfigError as e:
+            return {"ok": False, "file": filename, "errors": e.problems}
+        name = config.file_name(cfg["name"])
+        try:
+            self.config_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.config_dir / (name + ".tmp")
+            tmp.write_text(text, encoding="utf-8")
+            tmp.replace(self.config_dir / name)
+        except OSError as e:
+            return {"ok": False, "file": filename, "errors": [f"could not save it: {e.strerror or e}"]}
+        self.profiles, self.config_problems = config.load_all(self.config_dir)
+        for s in self.sessions.values():
+            s.set_configs(self.profiles)
+        s = self.sessions.get(sid)
+        if s is not None:
+            s.choose_config(cfg["name"])
+            self._remember_choice(sid, cfg["name"])
+        return {"ok": True, "file": filename, "name": cfg["name"], "saved": str(self.config_dir / name)}
+
+    def config_delete(self, name: str) -> dict:
+        """Delete an uploaded config. Links that used it fall back to a built-in config of the
+        same name if there is one, otherwise to automatic. Built-in configs can't be deleted."""
+        cfg = next((c for c in self.profiles if c["name"] == name), None)
+        if cfg is None or cfg["source"] != "uploaded":
+            return {"ok": False, "deleted": name, "errors": [f"'{name}' is not an uploaded config"]}
+        try:
+            (self.config_dir / cfg["file"]).unlink()
+        except FileNotFoundError:
+            pass                                    # already gone: the list just catches up
+        except OSError as e:
+            return {"ok": False, "deleted": name, "errors": [f"could not delete it: {e.strerror or e}"]}
+        self.profiles, self.config_problems = config.load_all(self.config_dir)
+        remaining = {c["name"] for c in self.profiles}
+        for s in self.sessions.values():
+            s.set_configs(self.profiles)
+            if s.config_choice not in ("auto", "none") and s.config_choice not in remaining:
+                s.choose_config("auto")
+        chosen = self.settings.get("device_configs") or {}
+        if any(v not in remaining for v in chosen.values()):
+            self.settings.set("device_configs", {k: v for k, v in chosen.items() if v in remaining})
+        return {"ok": True, "deleted": name, "file": cfg["file"]}
 
     def _sessions_msg(self) -> dict:
         return {"type": "sessions", "list": [s.summary() for s in self.sessions.values()]}
@@ -208,6 +315,8 @@ class Hub:
         await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
         await self._send(ws, self._arm_msg())
         await self._send(ws, self._rec_msg())
+        await self._send(ws, self._settings_msg())
+        await self._send(ws, self._configs_msg())
         log = [_public(e) for s in self.sessions.values() for e in s.cmd_log]
         if log:
             await self._send(ws, {"type": "cmdlog", "entries": log, "replay": True})
@@ -230,7 +339,7 @@ class Hub:
             if arm != last_arm:
                 last_arm = arm
                 await self.broadcast(self._arm_msg())
-            for s in self.sessions.values():
+            for s in list(self.sessions.values()):     # a copy: a link can be forgotten meanwhile
                 s.tick()
                 items, data = s.outbox, ({cid: _columns(pts) for cid, pts in s.fresh.items()} if s.fresh else {})
                 if self.recording:
@@ -267,14 +376,41 @@ class Hub:
             await self.broadcast(self._arm_msg())
         elif kind == "control":
             await self._send(ws, {"type": "control_result", "req": msg.get("req"), **self._control(msg)})
+        elif kind == "quit":
+            # Quit button. Close the recording properly first, tell every tab, then stop.
+            await self.record_stop()
+            await self.broadcast({"type": "bye"})
+            if self.quit_hook:
+                self.quit_hook()
         elif kind == "record_start":
-            await self.record_start(str(msg.get("name", "")), msg.get("layout_key"))
+            await self.record_start(str(msg.get("name", "")), msg.get("layout_key"), msg.get("folder"))
+            await self.broadcast(self._settings_msg())
+        elif kind == "set_recordings_dir":
+            err = self.use_folder(str(msg.get("path", "")))
+            await self._send(ws, {"type": "folder_result", "error": err})
+            await self.broadcast(self._settings_msg())
+        elif kind == "list_dir":
+            here = [{"label": "ECLS-Remote folder", "path": str(self.log_dir.parent.resolve())}]
+            path = str(msg.get("path") or "")
+            if msg.get("child"):                    # one folder further down (the server knows the OS separator)
+                path = str(Path(path) / str(msg["child"]))
+            listing = await asyncio.get_running_loop().run_in_executor(None, list_dir, path)
+            await self._send(ws, {"type": "dir", **listing, "shortcuts": shortcuts(here)})
+        elif kind == "make_dir":
+            path, err = make_dir(str(msg.get("parent", "")), str(msg.get("name", "")))
+            listing = list_dir(path or str(msg.get("parent", "")))
+            await self._send(ws, {"type": "dir", **listing, "error": err or listing["error"],
+                                  "shortcuts": shortcuts([{"label": "ECLS-Remote folder", "path": str(self.log_dir.parent.resolve())}])})
         elif kind == "record_stop":
             await self.record_stop()
         elif kind == "note":
             text = " ".join(str(msg.get("text", "")).split())[:500]
             if self.recording and text:
-                self.recording.add_event("", "note", text)
+                # A note for a chosen moment (clicked on a plot), kept within the recording.
+                now = int(time.time() * 1000)
+                t = msg.get("t")
+                t = min(now, max(self.recording.started_ms, int(t))) if isinstance(t, (int, float)) else now
+                self.recording.add_event("", "note", text, t)
                 await self.broadcast(self._rec_msg())
         elif kind == "layout_get":
             key = str(msg.get("key", ""))
@@ -290,6 +426,25 @@ class Hub:
             for other in list(self.clients):
                 if other is not ws:
                     await self._send(other, {"type": "layout", "key": key, "layout": msg.get("layout")})
+        elif kind == "config_upload":
+            result = self.config_upload(str(msg.get("sid", "")), str(msg.get("file", "")), str(msg.get("text", "")))
+            await self._send(ws, {"type": "config_result", **result})
+            if result["ok"]:
+                await self.broadcast(self._configs_msg())
+                await self.broadcast(self._sessions_msg())
+        elif kind == "config_delete":
+            result = self.config_delete(str(msg.get("name", "")))
+            await self._send(ws, {"type": "config_result", **result})
+            if result["ok"]:
+                await self.broadcast(self._configs_msg())
+                await self.broadcast(self._sessions_msg())
+        elif kind == "config_use":
+            s = self.sessions.get(msg.get("sid"))
+            choice = str(msg.get("choice", "auto"))
+            if s and (choice in ("auto", "none") or any(c["name"] == choice for c in self.profiles)):
+                s.choose_config(choice)
+                self._remember_choice(s.sid, s.config_choice)
+                await self.broadcast(self._sessions_msg())
         elif kind == "list_ports":
             await self._send(ws, {"type": "ports", "list": serial_port.available_ports()})
         elif kind == "serial_open":
@@ -298,6 +453,8 @@ class Hub:
             link = self.serial_links.pop(msg.get("sid"), None)
             if link:
                 link.close()
+        elif kind == "forget":
+            await self._forget(str(msg.get("sid", "")))
 
     def _control(self, msg: dict) -> dict:
         s = self.sessions.get(msg.get("sid"))
@@ -309,6 +466,27 @@ class Hub:
         if result.get("ok"):
             self.armed_until = time.monotonic() + controls.ARM_S   # using it keeps it armed
         return result
+
+    async def _forget(self, sid: str):
+        """Forget a link that is no longer connected: its channels, controls and widgets go
+        (what it already wrote to a recording stays there). A USB port comes back when it is
+        opened again; the Wi-Fi link gets a fresh, empty session and keeps listening."""
+        s = self.sessions.get(sid)
+        if s is None or s.connected:
+            return
+        link = self.serial_links.pop(sid, None)
+        if link:
+            link.close()
+        del self.sessions[sid]
+        self.rec_states.pop(sid, None)
+        if sid == "tcp" and self.tcp_port:
+            fresh = self._session("tcp", "tcp", "Wi-Fi (ESP32)")
+            if self.tcp:
+                self.tcp.session = fresh
+            else:
+                fresh.note("err", f"cannot listen on TCP port {self.tcp_port}")
+        await self.broadcast({"type": "forgotten", "sid": sid})
+        await self.broadcast(self._sessions_msg())
 
     async def _serial_open(self, ws, port: str, baud: int):
         if not port:

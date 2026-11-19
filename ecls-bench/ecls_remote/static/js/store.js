@@ -16,7 +16,18 @@ export class Store {
       const k = Store.key(sid, id);
       let s = this.series.get(k);
       if (!s) this.series.set(k, (s = { t: [], v: [] }));
-      for (let i = 0; i < ts.length; i++) { s.t.push(ts[i]); s.v.push(vs[i]); }
+      if (s.t.length && ts.length && ts[0] < s.t[s.t.length - 1]) {
+        // Older samples arriving after newer ones: when a page connects, its history and the
+        // first live batch can cross on the way. Merge them into time order: plots, and the
+        // binary searches below, need time to only move forward.
+        const pairs = s.t.map((t, i) => [t, s.v[i]]);
+        for (let i = 0; i < ts.length; i++) pairs.push([ts[i], vs[i]]);
+        pairs.sort((a, b) => a[0] - b[0]);
+        s.t = pairs.map((p) => p[0]);
+        s.v = pairs.map((p) => p[1]);
+      } else {
+        for (let i = 0; i < ts.length; i++) { s.t.push(ts[i]); s.v.push(vs[i]); }
+      }
       // Trim in chunks rather than every sample: shifting a 100k array is not free.
       if (s.t.length > MAX_POINTS * 1.2) {
         const drop = s.t.length - MAX_POINTS;
@@ -35,6 +46,12 @@ export class Store {
   }
 
   clear() { this.series.clear(); this.version++; }
+
+  // A link was forgotten: drop its samples, so a device that later uses the same link starts clean.
+  forget(sid) {
+    for (const k of [...this.series.keys()]) if (k.startsWith(`${sid}|`)) this.series.delete(k);
+    this.version++;
+  }
 }
 
 // Index of the first sample with t >= x (binary search; times are sorted).

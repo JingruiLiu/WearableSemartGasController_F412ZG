@@ -1,8 +1,9 @@
 // Dial gauge (M6), like Synex's: a 240° scale from the channel's min to max, a needle,
 // and the value written out underneath, so reading it never depends on the needle alone.
 //
-// Only for channels whose descriptor says hint "gauge" AND gives a real min/max: a dial
-// without a true range would be misleading, so those channels get a plot instead.
+// Only for channels with a real min/max: a dial without a true range would be misleading.
+// A channel with a target shows it as a mark on the scale and as text under the value.
+// The dial keeps its shape inside whatever box the layout gives it (any width and height).
 
 import { fmt } from "./tiles.js";
 
@@ -35,14 +36,16 @@ function tickStep(span) {
 }
 
 export class Gauge {
-  constructor(container, ch, color, store) {
+  constructor(container, ch, color, store, target = null) {
     this.ch = ch;
+    this.target = target;
     this.store = store;
     this.lo = ch.min;
     this.hi = ch.max;
     this.el = document.createElement("div");
     this.el.className = "gauge";
-    const s = svg("svg", { viewBox: "0 0 200 168", role: "img", "aria-label": `${ch.label} gauge` }, this.el);
+    const s = svg("svg", { viewBox: "0 0 200 178", role: "img", "aria-label": `${ch.label} gauge`,
+                           preserveAspectRatio: "xMidYMid meet" }, this.el);
 
     svg("path", { d: arc(START, START + SWEEP, R), class: "g-track" }, s);
     this.valueArc = svg("path", { d: "", class: "g-value", stroke: color }, s);
@@ -56,12 +59,15 @@ export class Gauge {
       svg("text", { x: tx, y: ty + 3.5, class: "g-label" }, s).textContent = fmt(Number(v.toPrecision(6)));
     }
 
+    // Target: a short bar across the scale, in the target-line colour.
+    this.targetMark = svg("line", { class: "g-target", x1: 0, y1: 0, x2: 0, y2: 0, visibility: "hidden" }, s);
     this.needle = svg("g", { class: "g-needle" }, s);
     svg("path", { d: `M ${CX - 4} ${CY} L ${CX} ${CY - (R - 38)} L ${CX + 4} ${CY} Z` }, this.needle);
     svg("circle", { cx: CX, cy: CY, r: 6, class: "g-hub" }, s);
     // Below the scale's end labels (they sit around CY + 25), so they never collide.
     this.valueText = svg("text", { x: CX, y: CY + 52, class: "g-reading" }, s);
     this.rangeText = svg("text", { x: CX, y: CY + 67, class: "g-range" }, s);
+    this.targetText = svg("text", { x: CX, y: CY + 79, class: "g-target-text" }, s);
 
     const name = document.createElement("div");
     name.className = "g-name";
@@ -83,8 +89,20 @@ export class Gauge {
     const last = this.store.latest(this.ch.sid, this.ch.id);
     const unit = this.ch.unit ? ` ${this.ch.unit}` : "";
     this.el.classList.toggle("stale", !last || Date.now() - last.t > STALE_MS);
-    if (!last) {
-      this.valueText.textContent = "–";
+    if (this.target) {
+      const lt = this.store.latest(this.target.sid, this.target.id);
+      if (lt && Number.isFinite(lt.v)) {
+        const a = this.angle(lt.v), [x0, y0] = point(a, R + 7), [x1, y1] = point(a, R - 7);
+        Object.entries({ x1: x0, y1: y0, x2: x1, y2: y1 }).forEach(([k, v]) => this.targetMark.setAttribute(k, v));
+        this.targetMark.setAttribute("visibility", "visible");
+        this.targetText.textContent = `target ${fmt(lt.v)}${unit}`;
+      }
+    }
+    const stale = !last || Date.now() - last.t > STALE_MS;
+    if (stale) {
+      this.valueText.textContent = "– –";
+      this.rangeText.textContent = last ? "no new data" : "";
+      this.el.classList.remove("out");
       return;
     }
     const v = last.v, a = this.angle(v);

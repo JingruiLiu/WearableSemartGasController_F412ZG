@@ -1,13 +1,14 @@
 """Controls (M5): what the operator may change on a device, and the checks before it is sent.
 
 A control comes from the device's descriptor (SP, MODE, SW records) or, for firmware without
-a descriptor, from a profile in ecls_remote/profiles/ (e.g. Rui's firmware). Either way it
+a descriptor, from a device config (config.py; e.g. Rui's firmware). Either way it
 ends up as the same dict, so the safety rules below apply to both:
 
   - a value outside min..max, an unknown option or a bad number is refused here, on the
     server, whatever the browser sent;
   - a change bigger than BIG_CHANGE of the range must be explicitly confirmed, and so must
-    any change while the device hasn't reported its current value (its size can't be judged);
+    any change while the device hasn't reported its current value (its size can't be judged),
+    and every mode or switch change (one click can start a blower);
   - the screen must be armed (enforced by the Hub, which owns the arm state).
 
 "Confirmed" means the DEVICE reported the new value, never that the PC sent it:
@@ -16,28 +17,18 @@ ends up as the same dict, so the safety rules below apply to both:
   channel (or that matches 'confirm' for actions).
 """
 
-import json
 import math
-import re
-from pathlib import Path
+
+from . import config
 
 ARM_S = 60                 # controls lock again after this long without use
 BIG_CHANGE = 0.2           # changes bigger than this fraction of the range need confirming
 CONFIRM_TIMEOUT_S = 5.0    # profile devices: their reply should show up within this long
 
-PROFILE_DIR = Path(__file__).parent / "profiles"
 
-
-def load_profiles(directory: Path = PROFILE_DIR) -> list:
-    profiles = []
-    for p in sorted(directory.glob("*.json")):
-        data = json.loads(p.read_text())
-        data["match_re"] = re.compile(data["match"])
-        for c in data["controls"]:
-            if "confirm" in c:
-                c["confirm_re"] = re.compile(c["confirm"])
-        profiles.append(data)
-    return profiles
+def load_profiles() -> list:
+    """The built-in device configs (the Hub also loads uploaded ones)."""
+    return config.load_all()[0]
 
 
 def from_descriptor(desc: dict) -> list:
@@ -100,6 +91,8 @@ def validate(control: dict, value, current=None, confirmed=False):
         v = str(value)
         if v not in control["options"]:
             return None, f"{control['label']}: '{v}' is not one of {', '.join(control['options'])}"
+        if not confirmed:
+            return None, "confirm"
         return v, None
     if kind == "ACTION":
         params = {}

@@ -88,10 +88,19 @@ export class ControlPanel {
       const c = r.widget.c;
       const u = c.unit ? ` ${c.unit}` : "";
       const unknown = msg.from === null || msg.from === undefined;
-      const title = unknown ? `Set ${c.label} to ${fmt(msg.to)}${u}?` : `Change ${c.label} from ${fmt(msg.from)}${u} to ${fmt(msg.to)}${u}?`;
-      const why = unknown ? "The device hasn't reported its current value, so the size of this change can't be checked."
-                          : "That is a big step (more than 20% of its range).";
-      if (await this.confirmDialog(title, why)) {
+      const show = (v) => (c.kind === "SW" ? (String(v) === "1" ? "ON" : "OFF") : v);
+      let title, why;
+      if (c.kind === "MODE" || c.kind === "SW") {
+        title = unknown ? `Set ${c.label} to ${show(msg.to)}?` : `Change ${c.label} from ${show(msg.from)} to ${show(msg.to)}?`;
+        why = "Confirm the change?";
+      } else if (unknown) {
+        title = `Set ${c.label} to ${fmt(msg.to)}${u}?`;
+        why = "The device hasn't reported its current value. Confirm the change?";
+      } else {
+        title = `Change ${c.label} from ${fmt(msg.from)}${u} to ${fmt(msg.to)}${u}?`;
+        why = "Confirm change by over 20%?";
+      }
+      if (await this.confirmDialog(title, why, "Confirm")) {
         this.request(r.widget, r.value, true);
       } else {
         r.widget.revert();
@@ -140,13 +149,14 @@ class Widget {
     this.setBtn = el("button", "btn", "Set");
     this.setBtn.type = "button";
     const hasRange = Number.isFinite(c.min) && Number.isFinite(c.max);
-    const range = el("div", "ctl-range", hasRange ? `${fmt(c.min)} – ${fmt(c.max)}${c.unit ? " " + c.unit : ""}` : "");
+    const range = el("span", "ctl-range", hasRange ? `${fmt(c.min)}–${fmt(c.max)}` : "");
+    range.title = hasRange ? `Allowed: ${fmt(c.min)} to ${fmt(c.max)}${c.unit ? " " + c.unit : ""}` : "No range given";
     this.slider.addEventListener("input", () => { this.dirty = true; this.number.value = this.slider.value; });
     this.number.addEventListener("input", () => { this.dirty = true; this.slider.value = this.number.value; });
     this.number.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submit(); if (e.key === "Escape") this.revert(); });
     this.setBtn.addEventListener("click", () => this.submit());
-    row.append(this.number, this.setBtn);
-    this.root.append(this.slider, row, range);
+    row.append(this.number, this.setBtn, range);
+    this.root.append(this.slider, row);
     this.inputs.push(this.slider, this.number, this.setBtn);
   }
 
@@ -220,7 +230,12 @@ class Widget {
     this.c = c;
     const u = c.unit ? ` ${c.unit}` : "";
     if (c.kind === "SP") {
-      this.valueEl.textContent = c.value === null || c.value === undefined ? "–" : `${fmt(c.value)}${u}`;
+      // Some firmware never reports its setpoints (Rui's): then show what this PC last sent,
+      // marked as such, rather than nothing.
+      const sent = c.pending && ["sent", "queued", "unconfirmed"].includes(c.pending.state) ? c.pending.to : null;
+      this.valueEl.textContent = c.value !== null && c.value !== undefined ? `${fmt(c.value)}${u}`
+        : sent !== null && typeof sent === "number" ? `last sent ${fmt(sent)}${u}` : "not reported";
+      this.valueEl.classList.toggle("unknown", c.value === null || c.value === undefined);
       if (!this.dirty && document.activeElement !== this.number) this.showDraft(c.value);
     } else if (c.kind === "MODE" || c.kind === "SW") {
       this.valueEl.textContent = "";

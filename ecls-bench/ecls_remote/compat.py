@@ -12,6 +12,7 @@ Not values:
     Self Test: 0x0000 (hex: ids and status words, not measurements)
     0.512             (no label: shown in the terminal only)
     CO2 Error: 3      (label contains "error": reported as an error event instead)
+    [SHT4 id: 333599720]  (ids, serial/product numbers, versions: a number, but not a measurement)
     [Sensor Warning: Flow = 12.3 out of [0.0, 10.0]]   (a warning line: no values at all,
                                                         else 12.3 would land in "Flow")
 """
@@ -33,6 +34,8 @@ def slug(label: str) -> str:
 
 ERROR_WORDS = re.compile(r"\b(error|fault|fail(ed|ure)?)\b", re.IGNORECASE)
 WARN_WORDS = re.compile(r"\bwarn(ing)?\b", re.IGNORECASE)
+# Labels naming an identity, not a quantity. "\bid\b" doesn't match "PID" (no word boundary).
+ID_WORDS = re.compile(r"\b(id|serial|s/?n|product|version|firmware|fw|rev)\b", re.IGNORECASE)
 
 
 def parse_text(line: str):
@@ -45,5 +48,7 @@ def parse_text(line: str):
     values = []
     for m in PAIR.finditer(line):
         label = m.group("label").strip()
+        if ID_WORDS.search(label):
+            continue
         values.append((slug(label), label, float(m.group("value"))))
     return values, level

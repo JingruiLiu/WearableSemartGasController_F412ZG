@@ -67,9 +67,15 @@ class Session:
         self.desc_tries = 0
         self.assembler = Assembler()
         self.states = {}                # MODE / SW id -> current device-reported value (text)
-        # Controls (M5, controls.py). For firmware without a descriptor a profile may apply.
+        # Device config (config.py): describes firmware that has no descriptor of its own.
+        # config_choice: "auto" = the device's descriptor if it has one, else the first config
+        # whose 'match' fits its output; a config name = always that one (even over a
+        # descriptor: the operator chose it); "none" = neither, names guessed from the text.
         self.profiles = profiles or []
-        self.profile = None
+        self.profile = None             # the config in use, or None
+        self.config_choice = "auto"
+        self.config_prev = {}           # channel id -> what it was before the config (to undo)
+        self.derived = {}               # source channel id -> [calculated channel, ...]
         self.ctl_pending = {}           # control id -> the latest change: see apply_control()
         self.cmd_log = deque(maxlen=200)
         self.cmd_n = 0                  # numbers the log entries
@@ -208,12 +214,10 @@ class Session:
         for cid, label, value in values:
             self._value(cid, label, value, "compat", t)
         self._term("rx", kind, text, line, level=level)
-        if self.profile is None and self.descriptor is None:
+        if self.profile is None and self.descriptor is None and self.config_choice == "auto":
             for pr in self.profiles:
-                if pr["match_re"].search(text):
-                    self.profile = pr
-                    self.changed = True
-                    self.note("info", f"recognised {pr['name']}: its controls come from a PC-side profile")
+                if pr["match_re"] and pr["match_re"].search(text):
+                    self._use_config(pr, f"recognised {pr['name']}: using its config ({pr['file']})")
                     break
         if self.profile is not None:
             for c in self.profile["controls"]:          # actions confirmed by their reply text
@@ -233,6 +237,8 @@ class Session:
         self.fresh.setdefault(cid, []).append((t, value))
         if self.ctl_pending:
             self._check_reported(cid, value)
+        for d in self.derived.get(cid, ()):         # config channels calculated from this one
+            self._value(d["id"], d["label"], value * d["scale"] + d["offset"], source, t)
 
     def _reply(self, line):
         f = line.fields
@@ -290,6 +296,8 @@ class Session:
 
     def _apply_descriptor(self, desc: dict):
         same = self.descriptor is not None and self.descriptor["crc"] == desc["crc"]
+        if self.profile is not None and self.config_choice == "auto":
+            self._drop_config()         # the device describes itself: that beats a guess from its text
         self.descriptor = desc
         self.desc_state = "ok"
         self.desc_deadline = None
@@ -305,9 +313,89 @@ class Session:
         if not same:
             n = len(desc["items"])
             self.note("ok", f"descriptor: {desc['name']} {desc['fw']}, {n} items (#{desc['crc']})")
+        if self.profile is not None:    # a config the operator chose stays on top
+            self._config_channels(self.profile)
+
+    # ---------------------------------------------------------------- config
+    def choose_config(self, choice: str):
+        """The operator's pick for this link: "auto", "none" or a config name."""
+        self.config_choice = choice
+        self.changed = True
+        if choice in ("auto", "none"):
+            if self.profile is not None:
+                self._drop_config()
+            if choice == "auto":
+                self.note("info", "config: automatic (recognised from the device's output, if it matches one)")
+            else:
+                self.note("info", "config: none; names and groups are guessed from the text")
+            return
+        cfg = next((c for c in self.profiles if c["name"] == choice), None)
+        if cfg is None:
+            self.note("err", f"config '{choice}' not found; using automatic")
+            self.config_choice = "auto"
+            return
+        self._use_config(cfg, f"config: using {cfg['name']} ({cfg['file']}, {cfg['source']})")
+
+    def set_configs(self, configs: list):
+        """The list of known configs changed (an upload). Re-apply the one in use from the new list."""
+        self.profiles = configs
+        if self.profile is not None:
+            new = next((c for c in configs if c["name"] == self.profile["name"]), None)
+            if new is None:
+                self._drop_config()
+            elif new is not self.profile:
+                self._use_config(new, f"config: {new['name']} updated")
+
+    def _use_config(self, cfg: dict, message: str):
+        if self.profile is not None:
+            self._drop_config()
+        self.profile = cfg
+        self._config_channels(cfg)
+        self.changed = True
+        self.note("info", message)
+
+    def _config_channels(self, cfg: dict):
+        """Give the config's channels their names, units and ranges. Samples already received
+        stay: only how they are described changes."""
+        self.derived = {}
+        for ch in cfg["channels"]:
+            cid = ch["id"]
+            if cid not in self.config_prev:
+                self.config_prev[cid] = self.channels.get(cid)
+            self.channels[cid] = dict(cfg["desc"]["items"][cid], source="D")
+            self.samples.setdefault(cid, deque(maxlen=SAMPLE_HISTORY_MAX))
+            if "from" in ch:
+                self.derived.setdefault(ch["from"], []).append(ch)
+        self.changed = True
+
+    def _drop_config(self):
+        """Undo _config_channels: channels go back to what the device itself said about them."""
+        self.profile = None
+        self.derived = {}
+        for cid, before in self.config_prev.items():
+            if before is not None:
+                self.channels[cid] = before
+            elif self.samples.get(cid):
+                self.channels[cid] = {"label": cid, "source": "compat"}
+            else:
+                self.channels.pop(cid, None)
+                self.samples.pop(cid, None)
+        self.config_prev = {}
+        if self.descriptor is not None and self.desc_state == "ok":
+            for iid, item in self.descriptor["items"].items():
+                if item["kind"] in ("CH", "SP"):
+                    self.channels[iid] = dict(item, source="D")
+                    self.samples.setdefault(iid, deque(maxlen=SAMPLE_HISTORY_MAX))
+        self.changed = True
+
+    def config_desc(self):
+        """The config in use, in descriptor shape (what the dashboard builds from), or None."""
+        return self.profile["desc"] if self.profile is not None else None
 
     # -------------------------------------------------------------- controls
     def controls(self) -> list:
+        if self.profile is not None and self.config_choice not in ("auto", "none"):
+            return controls.from_profile(self.profile)
         if self.descriptor is not None and self.desc_state == "ok":
             return controls.from_descriptor(self.descriptor)
         if self.profile is not None:
@@ -331,7 +419,8 @@ class Session:
         current = self.control_value(c)
         v, err = controls.validate(c, value, current, confirmed)
         if err == "confirm":
-            return {"ok": False, "confirm": True, "from": current, "to": float(value)}
+            to = float(value) if c["kind"] == "SP" else str(value)
+            return {"ok": False, "confirm": True, "kind": c["kind"], "from": current, "to": to}
         if err:
             self._new_entry(c, current, value, "", "blocked", err)   # logged, never sent
             return {"ok": False, "reason": err}
@@ -347,6 +436,7 @@ class Session:
         self.cmd_n += 1
         entry = {"n": self.cmd_n, "t": _now_ms(), "sid": self.sid,
                  "id": c["id"], "label": c["label"], "unit": c.get("unit", ""), "from": current, "to": to,
+                 "kind": c["kind"], "report": c.get("report"),
                  "text": text, "state": state, "reason": reason, "applied": None,
                  "seq": self.cmd_seq if self.framed and text else None, "t_mono": time.monotonic(),
                  "control": c}
@@ -368,7 +458,7 @@ class Session:
                 p["applied"] = applied or None
                 self._ctl_state(p, "confirmed")
             else:
-                self._ctl_state(p, "queued")   # Rui-style: ACK = queued; his reply confirms
+                self._ctl_state(p, "queued")   # Rui-style: ACK = queued; her reply confirms
             return
 
     def _check_reported(self, cid: str, value):
@@ -500,6 +590,8 @@ class Session:
             "descriptor": self.descriptor,
             "states": self.states,
             "profile": self.profile["name"] if self.profile else None,
+            "config": self.config_desc(),
+            "config_choice": self.config_choice,
             "controls": [dict(c, value=self.control_value(c),
                               pending=_public(self.ctl_pending.get(c["id"]))) for c in self.controls()],
             "stats": dict(self.stats, pending=len(self.pending),

@@ -65,27 +65,30 @@ function fmtValue(v) {
   return Math.abs(v) >= 10000 || Number.isInteger(v) ? v.toFixed(0) : String(Number(v.toPrecision(5)));
 }
 
-// Notes (M7) as markers: a dashed line at each note's time and its number at the top, so a
-// plot shows what was noted when. The note texts are listed in the Recordings tab.
-function drawNotes(u, notes, origin) {
-  if (!notes.length) return;
+// Markers: a dashed vertical line with a short label at the top. Notes (amber, "N1") and
+// control changes (blue, "tSweep → 3"), so a plot shows what happened when.
+// marks: [{ t, label, color }]
+function drawMarks(u, marks, origin) {
+  if (!marks.length) return;
   const { ctx, bbox } = u;
-  const color = css("--warn");
+  const dpr = devicePixelRatio;
   ctx.save();
-  ctx.strokeStyle = color;
-  ctx.fillStyle = color;
-  ctx.lineWidth = devicePixelRatio;
-  ctx.setLineDash([4 * devicePixelRatio, 3 * devicePixelRatio]);
-  ctx.font = `${10 * devicePixelRatio}px ${css("--mono")}`;
-  notes.forEach(([t], i) => {
-    const x = u.valToPos((t - origin) / 1000, "x", true);
-    if (x < bbox.left || x > bbox.left + bbox.width) return;
+  ctx.lineWidth = dpr;
+  ctx.setLineDash([4 * dpr, 3 * dpr]);
+  ctx.font = `500 ${10 * dpr}px ${css("--font")}`;
+  let lastLabelX = -Infinity, row = 0;
+  for (const m of marks) {
+    const x = u.valToPos((m.t - origin) / 1000, "x", true);
+    if (x < bbox.left || x > bbox.left + bbox.width) continue;
+    ctx.strokeStyle = ctx.fillStyle = m.color;
     ctx.beginPath();
     ctx.moveTo(x, bbox.top);
     ctx.lineTo(x, bbox.top + bbox.height);
     ctx.stroke();
-    ctx.fillText(`N${i + 1}`, x + 3 * devicePixelRatio, bbox.top + 10 * devicePixelRatio);
-  });
+    row = x - lastLabelX < 90 * dpr ? (row + 1) % 3 : 0;      // stagger labels that would overlap
+    ctx.fillText(m.label, x + 3 * dpr, bbox.top + (10 + row * 11) * dpr);
+    lastLabelX = x;
+  }
   ctx.restore();
 }
 
@@ -144,8 +147,10 @@ export class Plot {
       label: clock ? "Time" : "Time (s)",
       value: (u, v) => (v === null || v === undefined ? "–" : clock ? clockText(v, true) : v.toFixed(3)),
     }, ...this.lines.map((ch, i) => ({
-      label: ch.label, stroke: this.colors[i], width: 2, points: { show: false }, spanGaps: true,
-      value: nearestValue,
+      label: ch.label, stroke: this.colors[i], width: 2, spanGaps: true, value: nearestValue,
+      // Zoomed in far enough to tell samples apart: draw each one as a dot, so it is clear the
+      // line only joins measured points.
+      points: { show: (u, si, i0, i1) => i1 - i0 < u.bbox.width / devicePixelRatio / 8, size: 5, fill: this.colors[i] },
     }))];
     if (g.target) {
       series.push({
@@ -155,7 +160,7 @@ export class Plot {
       });
     }
     const axis = { stroke: ink, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 },
-                   font: `11px ${css("--mono")}` };
+                   font: `11px ${css("--font")}` };
     const opts = {
       width, height,
       series,
@@ -170,9 +175,10 @@ export class Plot {
       // One series: the title names it, no legend. Several: the legend sits in the title row,
       // where it can never cover the data (targets are often drawn near the top).
       legend: { show: series.length > 2, live: true, mount: (self, el) => this.el.querySelector(".plot-head").appendChild(el) },
-      cursor: { drag: { x: true, y: false }, points: { show: false } },
+      // The hover dot sits on the nearest real sample of each line (not between samples).
+      cursor: { drag: { x: true, y: false }, points: { size: 7 } },
       hooks: {
-        draw: [(u) => drawNotes(u, view.notes || [], this.origin())],
+        draw: [(u) => drawMarks(u, this.marks(), this.origin())],
         // Drag across a plot to zoom all plots to that time span (this pauses the live view).
         setSelect: [(u) => {
           if (u.select.width > 4) {
@@ -185,6 +191,28 @@ export class Plot {
     };
     this.u = new uPlot(opts, series.map(() => []), this.body);
     this.u.over.addEventListener("dblclick", () => view.resetZoom());
+    // Wheel / trackpad: go back (and forward) in time. This pauses the view; Live returns.
+    this.u.over.addEventListener("wheel", (e) => {
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d) return;
+      e.preventDefault();
+      view.scrollBy?.(d * view.windowMs / 1000);
+    }, { passive: false });
+    // Note mode: a click picks the moment for the note.
+    this.u.over.addEventListener("click", (e) => {
+      if (!view.pickTime) return;
+      const t = this.u.posToVal(e.offsetX, "x") * 1000 + this.origin();
+      view.pickTime(t, e.clientX, e.clientY);
+    });
+    this.badge = document.createElement("div");
+    this.badge.className = "plot-badge";
+    this.body.appendChild(this.badge);
+    this.stats = document.createElement("div");        // like Synex: redraws per second, samples shown
+    this.stats.className = "plot-stats";
+    this.stats.title = "Redraws per second · samples in view";
+    this.body.appendChild(this.stats);
+    this.frames = 0;
+    this.fpsT = performance.now();
   }
 
   // Left edge of the view. Live, it never goes back past the link's first connect: there is
@@ -195,6 +223,20 @@ export class Plot {
     return !v.zoom && t0 && t0 > v.x0 && t0 < v.x1 - 1000 ? t0 : v.x0;
   }
 
+  // Notes everywhere; control changes only where they belong: a setpoint on the plot that shows
+  // it (its target or channel), modes, switches and actions on every plot.
+  marks() {
+    const v = this.view, g = this.group;
+    const ids = new Set([g.measured.id, ...(g.extra || []).map((c) => c.id), g.target && g.target.id]);
+    const out = (v.notes || []).map(([t], i) => ({ t, label: `N${i + 1}`, color: css("--warn") }));
+    for (const c of v.commands || []) {
+      if (c.sid !== g.sid) continue;
+      if (c.kind === "SP" && !ids.has(c.report) && !ids.has(c.id)) continue;
+      out.push({ t: c.t, label: c.label, color: css("--accent") });
+    }
+    return out.sort((a, b) => a.t - b.t);
+  }
+
   // ms that x = 0 stands for: the link's first connect, or the epoch in clock mode.
   origin() {
     return this.view.axis === "clock" ? 0 : this.view.t0(this.group.sid) ?? 0;
@@ -202,15 +244,16 @@ export class Plot {
 
   // A plot inside a collapsed section has no size. uPlot built at 0 px has no room for
   // axis ticks and its tick search never ends, so the chart is only created (and resized)
-  // once its box is actually visible.
+  // once its box is actually visible. Once built it follows its box down to that minimum
+  // (smaller is clipped by .plot-body), instead of keeping an old, larger size that spills out.
   fit() {
     const w = this.body.clientWidth, h = this.body.clientHeight;
-    if (w < 50 || h < 60) return;
     if (!this.u) {
+      if (w < 50 || h < 60) return;
       this.build(w, h);
       this.view.redraw?.();
     }
-    this.u.setSize({ width: w, height: h });    // the legend floats over the plot (CSS)
+    this.u.setSize({ width: Math.max(w, 50), height: Math.max(h, 60) });
   }
 
   // Called by the dashboard's render loop.
@@ -225,11 +268,27 @@ export class Plot {
       const i0 = Math.max(0, lowerBound(s.t, x0) - 1), i1 = lowerBound(s.t, x1 + 1);
       return decimate(s.t, s.v, i0, i1, x0, x1, buckets);
     };
+    let points = 0;
+    const count = (ch) => {
+      const s = this.store.get(ch.sid, ch.id);
+      if (s) points += lowerBound(s.t, x1 + 1) - lowerBound(s.t, x0);
+    };
+    this.lines.forEach(count);
     const parts = this.lines.map(slice);
     if (this.group.target) parts.push(slice(this.group.target));
     const data = join(parts);
     const origin = this.origin();
     data[0] = data[0].map((t) => (t - origin) / 1000);   // uPlot x is in seconds
+    this.frames++;
+    const now = performance.now();
+    if (now - this.fpsT >= 1000) {
+      this.fps = Math.round((this.frames * 1000) / (now - this.fpsT));
+      this.frames = 0;
+      this.fpsT = now;
+    }
+    this.stats.textContent = `${this.fps ?? "–"} fps · ${points.toLocaleString()} pts`;
+    this.badge.textContent = this.view.badge || "";
+    this.badge.hidden = !this.view.badge;
     this.u.setData(data);
   }
 

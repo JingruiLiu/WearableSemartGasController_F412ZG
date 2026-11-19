@@ -11,8 +11,8 @@
  *     line also goes over Wi-Fi as a framed record:  seq,ms,L,<the printf text>*CRC
  *     ECLS-Remote's compat adapter turns "[Plot][Current Flow: 1.234]" etc. into plots.
  *   - Commands from ECLS-Remote arrive framed (Phase 5): PING is answered here (heartbeat);
- *     Rui's commands ("[SetEGCO2]40", "[PID]1 0.1 0", ...) are handed to HIS parser,
- *     exactly as if typed over USB, and his printf reply comes back as an L line.
+ *     Rui's commands ("[SetEGCO2]40", "[PID]1 0.1 0", ...) are handed to HER parser,
+ *     exactly as if typed over USB, and her printf reply comes back as an L line.
  *   - The link is serviced inside HAL_Delay (see segment R-J), so Rui's main loop, which
  *     spends most of its time in HAL_Delay(500), keeps Wi-Fi alive without being changed.
  */
@@ -128,7 +128,7 @@ static const at_step_t steps[] = {
 
 
 /* ===== Segment R-E: USER CODE BEGIN PFP (main.c) =====
- * ADD ONE LINE to Rui's __io_putchar, and one prototype above it. His block then reads:
+ * ADD ONE LINE to Rui's __io_putchar, and one prototype above it. Her block then reads:
  *
  *	static void link_putchar(int ch);          <-- ADD (prototype; the function is in R-I)
  *	#ifdef __GNUC__
@@ -226,7 +226,7 @@ static void rx_flush(void) {
 /* ===== Segment R-G: USER CODE BEGIN 0 (main.c), part 2: Phase 5 framing =====
  * From firmware/phase5/phase5_snippets.c, adapted: no setpoints here, because Rui's
  * firmware has its own commands. PING is answered here (the heartbeat); anything that
- * looks like one of Rui's commands ("[...]") is handed to his parser.
+ * looks like one of Rui's commands ("[...]") is handed to her parser.
  */
 static uint16_t crc16(const char *s, size_t n) {
 	uint16_t crc = 0xFFFF;
@@ -258,9 +258,9 @@ static const char *run_command(char *cmd, char *detail, size_t n) {
 	detail[0] = '\0';
 	if (cmd[0] == '[') {                 /* one of Rui's: [SetSweep]4 [SetEGCO2]40 [PID]1 0 0 */
 		if (!Uart_InjectCommand(cmd)) {
-			return "BUSY";               /* his previous command hasn't run yet */
+			return "BUSY";               /* her previous command hasn't run yet */
 		}
-		snprintf(detail, n, "QUEUED");   /* he runs it in his main loop; his printf replies */
+		snprintf(detail, n, "QUEUED");   /* she runs it in her main loop; her printf replies */
 		return NULL;
 	}
 	return "UNKNOWN_CMD";                /* incl. DESC: ECLS-Remote then reads the printf text */
@@ -584,7 +584,7 @@ static void link_putchar(int ch) {
 /* ===== Segment R-J: USER CODE BEGIN 4 (main.c): HAL_Delay that keeps the link alive =====
  * ST's HAL_Delay is declared __weak: a function with the same name anywhere in the project
  * replaces it, with no other change needed. This one waits exactly like ST's, but runs
- * link_poll() while waiting. So every HAL_Delay in Rui's code (the 500 ms in his main loop,
+ * link_poll() while waiting. So every HAL_Delay in Rui's code (the 500 ms in her main loop,
  * the 10 ms waits in the sensor code) now services the Wi-Fi link.
  *
  * Effect on timing: a wait can run a few ms long if a line is being sent to the ESP32 at
@@ -613,9 +613,9 @@ void HAL_Delay(uint32_t Delay) {
 
 /* ===== Segment R-L: usart.h USER CODE BEGIN Prototypes, and usart.c USER CODE BEGIN 1 =====
  * Lets main.c hand a command to Rui's parser, exactly as if it had arrived on USART3.
- * It fills the same cmd_line / cmd_ready his RX interrupt fills, so Uart_ProcessCommand()
- * runs it on its next pass through his main loop. Interrupts are paused for the few
- * instructions of the copy, so his RX interrupt can't write cmd_line at the same moment.
+ * It fills the same cmd_line / cmd_ready her RX interrupt fills, so Uart_ProcessCommand()
+ * runs it on its next pass through her main loop. Interrupts are paused for the few
+ * instructions of the copy, so her RX interrupt can't write cmd_line at the same moment.
  *
  * In usart.h (USER CODE BEGIN Prototypes):
  *	bool Uart_InjectCommand(const char *text);      // needs #include <stdbool.h> in usart.h
@@ -627,7 +627,7 @@ bool Uart_InjectCommand(const char *text)
 	bool queued = false;
 	uint32_t primask = __get_PRIMASK();   /* remember whether interrupts were on */
 	__disable_irq();
-	if (cmd_ready == 0U) {                /* same rule as his ISR: never overwrite a pending one */
+	if (cmd_ready == 0U) {                /* same rule as her ISR: never overwrite a pending one */
 		strncpy(cmd_line, text, RX_BUF_LEN - 1U);
 		cmd_line[RX_BUF_LEN - 1U] = '\0';
 		cmd_ready = 1U;

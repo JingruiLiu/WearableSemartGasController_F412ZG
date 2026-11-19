@@ -37,15 +37,27 @@ commands; the long-term goal is a universal, self-describing lab data platform
   Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (user fills it in). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Rui profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with Rui; sweep
-  0.7-20 is from his control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
+  0.7-20 is from her control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
 - Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
   (firmware/descriptor/) build on Phase 5. Integrating both on the board is still to do, with me.
 - Rui's firmware + Wi-Fi (2026-10-19): firmware/rui_link/rui_link_snippets.c, guide
-  docs/RUI_INTEGRATION.md. Decided: paste into his main.c (USER CODE sections), keep the link
+  docs/RUI_INTEGRATION.md. Decided: paste into her main.c (USER CODE sections), keep the link
   alive by overriding the weak HAL_Delay, printf -> framed L records, Wi-Fi commands "[...]"
-  injected into his usart.c parser, no descriptor. Host-tested (tests/test_rui_link.py), not on
+  injected into her usart.c parser, no descriptor. Host-tested (tests/test_rui_link.py), not on
   hardware yet. Duplicate fix: firmware keeps the last 4 replies, PING not cached, older seq ->
   NAK STALE (applied to phase5_snippets.c and the simulator too).
+- Device configs (2026-10-29, not committed yet): JSON file on the PC instead of a descriptor in
+  firmware (docs/CONFIG.md, ecls_remote/config.py). Replaced the old profiles/ dir: built-ins in
+  ecls_remote/configs/ (rui_ecls.json = default: channels/units/groups/gauge + the 4 controls, EGCO2
+  mmHg calculated from Exhaust CO2 vol% x 7.6), uploads saved in configs/. Links > Device config:
+  Automatic / by name (beats a descriptor) / None, Upload, Download, Delete (uploaded only; links
+  fall back to the same-name built-in, else Automatic); choice remembered per link in settings. Simulator --style lab now prints Rui's real printf lines.
+- 2026-11-19 (not committed): first USB test on the real board works (link OK; Rui's newer SD-logging
+  firmware hung after "Blower M2 is set"; board reflashed with origin/master build, newer source not on
+  GitHub). UI fixes: narrow plots drop legend/stats (container queries); compat ignores id/serial/version
+  labels; kp/ki/kd hidden in rui_ecls.json; "Forget" button for offline links (hub._forget, tcp gets a
+  fresh session); default layout: no tile for a value already in a plot, Control tab plots only
+  multi-line groups. tEGCO2 control stays on Main (user decision). Tests use make_app(data_dir=tmp).
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)
@@ -54,7 +66,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   (HAL_Delay), so the link state machine likely needs a timer/SysTick tick (discuss first).
 
 ## Reference
-- firmware/lab_reference/: the lab's ECLS firmware (author: Rui / jingruil, a teammate), source
+- firmware/lab_reference/: the lab's ECLS firmware (author: Rui / jingruil, a teammate; Rui is she/her), source
   copied 2026-10-19 from origin/master (Core/Inc, Core/Src, STC_DEVICE, .ioc; build output and ST
   drivers left out). Read-only reference. Commands arrive on USART3 (ReceiveToIdle interrupt,
   parsed in usart.c Uart_ProcessCommand): `[SetSweep]<f>`, `[SetEGCO2]<f>`, `[PID]<Kp> <Ki> <Kd>`,

@@ -16,22 +16,70 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand">ECLS-<span>Remote</span></div>
-    <div class="device" id="device">No device</div>
+    <div class="brand">ECLS-<span>Remote</span> <span class="version" id="version"></span></div>
+    <div class="devices" id="devices" aria-live="polite"><span class="device-chip none">No device connected</span></div>
     <div class="spacer"></div>
-    <div class="link" id="link" data-state="connecting" title="Connection to the ECLS-Remote server">
-      <span class="dot"></span><span class="label">Connecting…</span>
+    <div class="link" id="link" data-state="connecting" title="Is this page connected to the ECLS-Remote program on this PC?">
+      <span class="dot"></span><span class="label">Server: connecting…</span>
     </div>
-    <button class="rec-btn" id="rec-btn" type="button" aria-pressed="false" title="Record everything to a folder in recordings/">
+    <button class="rec-btn" id="rec-btn" type="button" aria-pressed="false" aria-expanded="false" title="Start a recording">
       <span class="rec-dot" aria-hidden="true"></span><span class="label">Record</span>
     </button>
     <button class="arm-btn" id="arm-btn" type="button" aria-pressed="false"
-            title="Controls are locked. Arm to change values; they lock again after a minute without use.">
+            title="Controls are locked. Unlock to change values; they lock again after a minute without use.">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-      <span class="label">Locked</span>
+      <span class="label">Controls locked</span>
+    </button>
+    <button class="icon-btn" id="help-btn" type="button" aria-label="Help: how to use ECLS-Remote" title="Help">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.6v.3"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>
     </button>
     <button class="icon-btn" id="theme-btn" type="button" aria-label="Switch theme" title="Switch theme"></button>
+    <button class="icon-btn quit" id="quit-btn" type="button" aria-label="Quit ECLS-Remote" title="Quit ECLS-Remote (stops the program on this PC)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
+    </button>
   </header>
+
+  <!-- Record panel: an ordinary panel, not a blocking prompt, so the screen keeps running. -->
+  <form class="popover rec-pop" id="rec-pop" hidden aria-label="Start a recording">
+    <h3>New recording</h3>
+    <label class="field">Name (optional)
+      <input id="rec-name" maxlength="60" autocomplete="off" placeholder="e.g. pump test 2">
+    </label>
+    <label class="field">Save in folder
+      <span class="row">
+        <input id="rec-folder" autocomplete="off" spellcheck="false" placeholder="/path/to/folder">
+        <button type="button" class="btn ghost" id="rec-choose">Choose…</button>
+      </span>
+    </label>
+    <div class="folder-browser" id="fb" hidden>
+      <div class="fb-shortcuts" id="fb-shortcuts"></div>
+      <div class="fb-path" id="fb-path"></div>
+      <ul class="fb-list" id="fb-list" aria-label="Folders"></ul>
+      <div class="fb-actions">
+        <button type="button" class="btn ghost" id="fb-up">↑ Up</button>
+        <button type="button" class="btn ghost" id="fb-new">+ New folder</button>
+        <button type="button" class="btn" id="fb-use">Use this folder</button>
+      </div>
+    </div>
+    <p class="hint">Any folder on this PC. To back recordings up to Dropbox, install the Dropbox app
+      and choose a folder inside its Dropbox folder (it appears as a shortcut above).</p>
+    <p class="pop-error" id="rec-error" hidden></p>
+    <div class="pop-buttons">
+      <button type="button" class="btn ghost" id="rec-cancel">Cancel</button>
+      <button type="submit" class="btn rec-start">● Start recording</button>
+    </div>
+  </form>
+
+  <!-- Note at a chosen moment (opened after clicking a plot in note mode). -->
+  <form class="popover note-pop" id="note-pop" hidden aria-label="Add a note">
+    <h3>Note at <span id="note-when"></span></h3>
+    <input id="note-text" maxlength="500" autocomplete="off" placeholder="What happened? (Enter to save)">
+    <div class="pop-buttons">
+      <button type="button" class="btn ghost" id="note-cancel">Cancel</button>
+      <button type="submit" class="btn">Save note</button>
+    </div>
+  </form>
+  <div class="toast" id="toast" hidden role="status"></div>
 
   <main class="workspace">
     <div class="replay-bar" id="replay-bar" hidden>
@@ -65,10 +113,11 @@
       <button type="button" class="btn ghost" id="pause">Pause</button>
       <button type="button" class="btn ghost" id="reset-zoom" hidden>Reset zoom</button>
       <span class="hint">Drag across a plot to zoom, double-click to reset</span>
-      <form class="note-form" id="note-form" hidden>
-        <input id="note-text" maxlength="500" autocomplete="off" placeholder="Note for the recording… (Enter)" aria-label="Note">
-      </form>
+      <button type="button" class="btn note-btn" id="note-btn" hidden
+              title="Add a note to the recording: then click the moment on any plot">+ Note</button>
       <div class="layout-tools">
+        <button type="button" class="btn ghost" id="layout-undo" hidden title="Undo (Ctrl+Z / ⌘Z)">↶ Undo</button>
+        <button type="button" class="btn ghost" id="layout-redo" hidden title="Redo (Ctrl+Shift+Z / ⌘⇧Z)">↷ Redo</button>
         <select id="layout-add" aria-label="Add a widget to this workspace" hidden></select>
         <button type="button" class="btn ghost" id="layout-reset" hidden>Reset layout</button>
         <button type="button" class="btn ghost" id="layout-edit"
@@ -91,6 +140,7 @@
       <button type="button" role="tab" class="tab" data-tab="term" aria-selected="true">Terminal</button>
       <button type="button" role="tab" class="tab" data-tab="links" aria-selected="false">Links</button>
       <button type="button" role="tab" class="tab" data-tab="commands" aria-selected="false">Commands</button>
+      <button type="button" role="tab" class="tab" data-tab="notes" aria-selected="false">Notes</button>
       <button type="button" role="tab" class="tab" data-tab="recordings" aria-selected="false">Recordings</button>
       <span class="link-summary" id="link-summary"></span>
       <div class="spacer"></div>
@@ -123,6 +173,12 @@
         <tbody id="cmdlog"></tbody>
       </table>
       <p class="empty-note" id="cmdlog-empty">No commands yet. Every change made with the controls is listed here and saved to logs/commands-&lt;date&gt;.csv.</p>
+    </div>
+
+    <div class="drawer-panel notes-panel" data-panel="notes" hidden>
+      <ol class="notes-list" id="notes-list"></ol>
+      <p class="empty-note" id="notes-empty">No notes. While recording, press <b>+ Note</b> (above the plots)
+        and click the moment on a plot. In replay this lists the recording's notes. Click a note to jump to it.</p>
     </div>
 
     <div class="drawer-panel recordings-panel" data-panel="recordings" hidden>
@@ -158,8 +214,139 @@
           <button type="submit" class="btn" id="serial-open">Connect</button>
         </div>
       </form>
+      <form class="serial-form config-form" id="config-form" onsubmit="return false">
+        <h3>Device config</h3>
+        <p class="hint">Names, units, ranges, plots and controls for a device whose firmware
+          doesn't describe itself. Download one to start from, edit it, upload it.</p>
+        <label class="field"><span>Device</span><select id="cfg-sid"></select></label>
+        <label class="field"><span>Config</span><select id="cfg-choice"></select></label>
+        <div class="row">
+          <button type="button" class="btn" id="cfg-upload">Upload…</button>
+          <button type="button" class="btn ghost" id="cfg-download" title="Download the config in use (or the default) to edit">Download</button>
+          <button type="button" class="btn danger" id="cfg-delete">Delete</button>
+          <input type="file" id="cfg-file" accept=".json,application/json" hidden>
+        </div>
+        <p class="cfg-status" id="cfg-status" role="status"></p>
+        <ul class="cfg-errors" id="cfg-errors" hidden></ul>
+      </form>
     </div>
   </section>
+
+  <dialog class="help" id="help-dialog" aria-labelledby="help-title">
+    <div class="help-head">
+      <h2 id="help-title">How to use ECLS-Remote</h2>
+      <button type="button" class="icon-btn" id="help-close" aria-label="Close help">×</button>
+    </div>
+    <div class="help-body">
+      <p>ECLS-Remote shows live data from lab devices (an STM32 board, or anything that sends
+        lines of text) as plots, values and gauges, lets you change settings safely, and records
+        everything. It runs on this PC; the device connects by USB cable or over Wi-Fi.</p>
+
+      <h3>1. Connect a device</h3>
+      <ol>
+        <li><b>USB cable:</b> plug it in, open the drawer at the bottom (arrow on the right), go to
+          <b>Links</b>, pick the port (macOS <code>/dev/cu.usbmodem…</code>, Windows <code>COM3</code>…),
+          baud <b>115200</b> unless your firmware uses another, then <b>Connect</b>. Close any other
+          program using that port first (CubeIDE console, PuTTY).</li>
+        <li><b>Wi-Fi (ESP32):</b> the board connects to this PC. Its firmware needs this PC's address
+          and port: both are shown in the bottom bar (<i>PC_HOST</i>, port 3333).</li>
+        <li>The device's chip in the top bar turns green and says <i>receiving</i> once data arrives.</li>
+      </ol>
+
+      <h3>2. Make your firmware show up</h3>
+      <p>Any of these works; each step gives you more.</p>
+      <ol>
+        <li><b>Plain printf</b> (nothing to change in most firmware): print lines like
+          <code>Flow: 1.25</code>, <code>[Pressure = 101.3]</code> or <code>Pump is 512</code>.
+          Every label becomes a channel with a plot and a tile. A name with <i>Setpoint</i>,
+          <i>target</i>, <i>SP</i> or a <i>t</i> in front (<code>tEGCO2</code>) is drawn as the dashed
+          target of the matching channel. Lines with <i>error</i>, <i>fault</i> or <i>warning</i>
+          appear in the terminal in red/amber.</li>
+        <li><b>Framed telemetry</b> (<code>T,FLOW,4500,…</code> with sequence numbers and a checksum,
+          docs/LINK.md): lost or corrupted lines are detected and counted.</li>
+        <li><b>A descriptor</b> (docs/DESCRIPTOR.md): the device sends its names, units, ranges,
+          setpoints, modes and switches when it connects, and gets a complete screen with controls
+          and gauges, with no setup here. firmware/descriptor/ has STM32 code to paste in.</li>
+        <li><b>A device config</b> (no firmware change; docs/CONFIG.md): a JSON file on this PC that
+          says what a descriptor would: names, units, ranges, which values share a plot, gauges, and
+          the device's own commands as controls. In <b>Links &gt; Device config</b>, press
+          <b>Download</b> to get the current one (Rui's firmware is the default), edit it, and
+          <b>Upload…</b> it (<b>Delete</b> removes an uploaded one again). A file with mistakes is
+          refused with a list of what to fix. Put the real
+          limits in it: if the firmware doesn't check values itself, these are the only guard.</li>
+      </ol>
+
+      <h3>3. Change values safely</h3>
+      <ol>
+        <li>Press <b>Controls locked</b> (top right) to unlock. They lock again by themselves after
+          a minute without use.</li>
+        <li>Set a value with the slider or the number box and press <b>Set</b>; click a mode or a
+          switch. Big changes (over 20% of the range), mode and switch changes, and changes while
+          the device hasn't reported its current value ask you first.</li>
+        <li><i>confirmed</i> means the device reported the new value back. A red message means it
+          wasn't changed; the control always shows what the device reports.</li>
+        <li>Every change and its result is listed in the <b>Commands</b> tab and saved in
+          <code>logs/commands-&lt;date&gt;.csv</code>. Changes appear as markers on the plots.</li>
+      </ol>
+
+      <h3>4. Read the plots</h3>
+      <ul>
+        <li><b>Window</b> sets how much time is shown; <b>Time</b> switches between seconds since
+          the device connected and clock time.</li>
+        <li><b>Scroll</b> with the mouse wheel (or trackpad) over a plot to go back in time, also
+          while recording. <b>Pause</b> freezes the view; <b>Resume</b> or <b>Live</b> returns to now.</li>
+        <li><b>Drag</b> across a plot to zoom into that time; double-click to zoom out. Hover to read
+          exact values; zoomed in, the dots are the actual samples.</li>
+        <li>Amber dashed lines are notes (N1, N2…), blue ones are control changes.</li>
+      </ul>
+
+      <h3>5. Arrange the screen</h3>
+      <ul>
+        <li><b>Edit layout</b>: drag widgets, resize them from the bottom-right corner, remove (×) or
+          add widgets (also a second copy of one). The ⚙ on a widget changes how it is shown
+          (value tile, gauge, plot) and its colour. <b>Undo</b> or Ctrl+Z steps back. <b>Done</b>
+          saves it for this device.</li>
+        <li><b>Workspaces</b> are the tabs above the plots; add, rename (double-click) or delete them
+          in edit mode.</li>
+      </ul>
+
+      <h3>6. Record, take notes, replay</h3>
+      <ol>
+        <li><b>Record</b> (top right): give it a name and choose the folder with <b>Choose…</b>
+          (click through folders, or make a new one), then <b>Start recording</b>.</li>
+        <li><b>Backup to Dropbox:</b> install the Dropbox app and sign in; it makes a Dropbox folder
+          on this PC and uploads what is in it. Choose a folder inside it (a <b>Dropbox</b> shortcut
+          appears in the folder browser). OneDrive and Google Drive work the same way.</li>
+        <li><b>Notes:</b> press <b>+ Note</b>, click the moment on any plot, type, Enter. The
+          <b>Notes</b> tab lists them with their times; click one to jump there.</li>
+        <li>Each recording is a folder: <code>samples.csv</code> (every value),
+          <code>samples_wide.csv</code> (one column per channel, for Excel), <code>events.csv</code>
+          (notes, commands, warnings), <code>session.json</code>.</li>
+        <li><b>Recordings</b> tab > <b>Replay</b> shows a recording on the same screen, with play,
+          speed and a time slider. Controls are off during replay.</li>
+      </ol>
+
+      <h3>7. When something looks wrong</h3>
+      <ul>
+        <li>Device chip grey/<i>offline</i>: cable or Wi-Fi is down; it reconnects by itself.
+          Amber/<i>no data</i>: connected, but nothing arriving: check the firmware is running.</li>
+        <li>Numbers shown as <b>– –</b>: no new value for 3 s.</li>
+        <li>The <b>Terminal</b> tab shows every line exactly as received and sent; <b>Links</b> shows
+          lost and corrupted lines per connection.</li>
+        <li><b>Server: not running</b>: the ECLS-Remote program was closed; start it again
+          (<code>python -m ecls_remote</code>) and this page reconnects.</li>
+      </ul>
+      <p class="hint">More: README.md and docs/ in the ecls-bench folder.</p>
+    </div>
+  </dialog>
+
+  <div class="bye" id="bye" hidden>
+    <div>
+      <h1>ECLS-Remote has stopped</h1>
+      <p>You can close this tab. To start it again, run <code>python -m ecls_remote</code> in the
+        ecls-bench folder; this page reconnects by itself.</p>
+    </div>
+  </div>
 
   <dialog class="confirm" id="confirm-dialog">
     <form method="dialog">

@@ -47,7 +47,7 @@ class Recording:
         self._samples.writerow(["time", "t_ms", "t_s", "link", "channel", "value"])
         self._events_f = (self.dir / "events.csv").open("w", newline="", encoding="utf-8")
         self._events = csv.writer(self._events_f)
-        self._events.writerow(["time", "t_ms", "t_s", "link", "type", "text"])
+        self._events.writerow(["time", "t_ms", "t_s", "link", "type", "text", "data"])
         self._last_flush = time.monotonic()
         self.write_session()
 
@@ -64,11 +64,15 @@ class Recording:
         self._samples.writerow([_iso(t), t, round((t - self.started_ms) / 1000, 3), sid, cid, value])
         self.samples += 1
 
-    def add_event(self, sid: str, kind: str, text: str, t: int | None = None):
+    def add_event(self, sid: str, kind: str, text: str, t: int | None = None, data: dict | None = None):
+        """data: optional details as JSON (commands: which control, its channel, the new value),
+        so replay can draw the same markers as the live screen."""
         t = t or int(time.time() * 1000)
-        self._events.writerow([_iso(t), t, round((t - self.started_ms) / 1000, 3), sid, kind, text])
+        self._events.writerow([_iso(t), t, round((t - self.started_ms) / 1000, 3), sid, kind, text,
+                               json.dumps(data) if data else ""])
         if kind == "note":
             self.notes.append((t, text))
+            self.notes.sort()
         self._maybe_flush(force=kind == "note")
 
     def _maybe_flush(self, force=False):

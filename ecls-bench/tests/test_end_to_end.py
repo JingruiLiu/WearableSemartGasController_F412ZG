@@ -6,8 +6,10 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 
 import aiohttp
 from aiohttp import web
@@ -24,7 +26,7 @@ def free_port() -> int:
 class EndToEnd(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.ui_port, self.tcp_port = free_port(), free_port()
-        self.runner = web.AppRunner(make_app(self.tcp_port))
+        self.runner = web.AppRunner(make_app(self.tcp_port, data_dir=Path(tempfile.mkdtemp())))
         await self.runner.setup()
         await web.TCPSite(self.runner, "127.0.0.1", self.ui_port).start()
         self.http = aiohttp.ClientSession()
@@ -115,7 +117,7 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         self.sim("--style", "lab", "--rate", "30")
         m = await self.wait_for(lambda m: m["type"] == "samples" and "current_flow" in m["data"])
         self.assertAlmostEqual(m["data"]["current_flow"][1][-1], 1.5, delta=0.3)
-        await self.wait_for(self.term_has("tcp", "Report_Before_Lung"))
+        await self.wait_for(self.term_has("tcp", "Blower_Report"))
 
     async def test_lossy_link_is_counted(self):
         self.sim("--rate", "50", "--loss", "0.2", "--corrupt", "0.1")
@@ -130,7 +132,9 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         port = p.stdout.readline().split()[3]          # "Serial port ready: /dev/ttys003 ..."
         await self.ws.send_json({"type": "serial_open", "port": port, "baud": 115200})
         sid = f"serial:{port}"
-        await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "gas" in m["data"])
+        await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "exhaust_co2" in m["data"])
+        # The default config recognised her output: EGCO2 in mmHg is calculated from the vol%.
+        await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "egco2" in m["data"])
         await self.ws.send_json({"type": "send", "sid": sid, "text": "[SetEGCO2]42", "raw": True})
         await self.wait_for(self.term_has(sid, "Target EGCO2 = 42.000 mmHg"))   # Rui's reply text
         await self.ws.send_json({"type": "serial_close", "sid": sid})
@@ -140,6 +144,54 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
     async def test_bad_serial_port_is_reported(self):
         await self.ws.send_json({"type": "serial_open", "port": "/dev/does-not-exist", "baud": 115200})
         await self.wait_for(self.term_has("serial:/dev/does-not-exist", "cannot open"))
+
+    @unittest.skipUnless(hasattr(os, "openpty"), "needs a pseudo-terminal (macOS/Linux)")
+    def test_sim_on_a_serial_port(self):
+        # --serial (for Windows + com0com): the simulator is the device on a named port. Here the
+        # port is one end of a pseudo-terminal; this test reads and writes the other end.
+        import tty
+        master, slave = os.openpty()
+        tty.setraw(slave)
+        p = self.sim("--style", "lab", "--unframed", "--rate", "50", "--serial", os.ttyname(slave))
+        os.set_blocking(master, False)
+        got, end = b"", time.monotonic() + 6
+        sent = False
+        while time.monotonic() < end and b"Target EGCO2 = 41" not in got:
+            try:
+                got += os.read(master, 4096)
+            except BlockingIOError:
+                time.sleep(0.02)
+            if not sent and b"Current Flow" in got:
+                os.write(master, b"[SetEGCO2]41\r\n")
+                sent = True
+        os.close(master)
+        os.close(slave)
+        self.assertIn(b"[Plot][Current Flow:", got)
+        self.assertIn(b"Target EGCO2 = 41", got)
+
+    async def test_forget_offline_links(self):
+        # A USB link that is offline disappears; the Wi-Fi link comes back empty, still listening.
+        self.sim("--style", "lab", "--rate", "30")
+        await self.wait_for(lambda m: m["type"] == "sessions" and
+                            any(s["sid"] == "tcp" and s["channels"] for s in m["list"]))
+        await self.ws.send_json({"type": "forget", "sid": "tcp"})          # connected: refused
+        await asyncio.sleep(0.3)
+        self.procs[-1].terminate()
+        self.procs[-1].wait(timeout=5)
+        await self.wait_for(lambda m: m["type"] == "sessions" and
+                            any(s["sid"] == "tcp" and not s["connected"] and s["channels"] for s in m["list"]))
+        await self.ws.send_json({"type": "forget", "sid": "tcp"})
+        await self.wait_for(lambda m: m["type"] == "forgotten" and m["sid"] == "tcp")
+        await self.wait_for(lambda m: m["type"] == "sessions" and
+                            any(s["sid"] == "tcp" and not s["channels"] for s in m["list"]))
+        self.sim("--style", "lab", "--rate", "30")                          # listener still works
+        await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == "tcp")
+
+        sid = "serial:/dev/does-not-exist"
+        await self.ws.send_json({"type": "serial_open", "port": "/dev/does-not-exist", "baud": 115200})
+        await self.wait_for(lambda m: m["type"] == "sessions" and any(s["sid"] == sid for s in m["list"]))
+        await self.ws.send_json({"type": "forget", "sid": sid})
+        await self.wait_for(lambda m: m["type"] == "sessions" and all(s["sid"] != sid for s in m["list"]))
 
 
 if __name__ == "__main__":
