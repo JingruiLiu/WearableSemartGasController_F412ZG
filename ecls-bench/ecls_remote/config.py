@@ -87,11 +87,13 @@ def _channel(c, i, problems):
     lo, hi = _range(c, where, problems)
     if hint == "gauge" and (lo is None or hi is None):
         problems.append(f"{where}: a gauge needs min and max to draw its scale")
-    for k in ("label", "unit", "printed", "from"):
+    for k in ("label", "unit", "printed", "from", "topic"):
         if k in c and not isinstance(c[k], str):
             problems.append(f"{where}: {k} must be text")
     out = {"id": cid, "kind": kind, "label": c.get("label") or c.get("printed") or cid,
            "unit": c.get("unit", ""), "min": lo, "max": hi, "role": role, "hint": hint}
+    if isinstance(c.get("topic"), str) and c["topic"].strip():
+        out["topic"] = c["topic"].strip()[:40]      # the heading it is listed under in the channel panel
     if c.get("from"):
         scale, offset = c.get("scale", 1), c.get("offset", 0)
         if _num(scale) is None or _num(offset) is None:
@@ -164,6 +166,64 @@ def _control(c, i, problems):
     return out
 
 
+SHOWS = ("plot", "tile", "gauge", "control")
+SCREEN_VERSION = 3          # grid rows of 40 px; must match VERSION in static/js/layoutmodel.js
+
+
+def _screen(s, ids: set, ctl_ids: set, problems: list):
+    """The optional 'screen' section: how the device is shown (workspaces of widgets, and graph
+    tabs). Same shape the page saves its layout in (docs/CONFIG.md). Checked for what would
+    break the screen: unknown channel or control ids, unknown widget types, bad sizes."""
+    if s is None:
+        return None
+    if not isinstance(s, dict) or not isinstance(s.get("workspaces"), list) or not s["workspaces"]:
+        problems.append("screen: needs a 'workspaces' list (at least one)")
+        return None
+    if s.get("v") != SCREEN_VERSION:
+        problems.append(f"screen: written for screen format {s.get('v')}, this version reads {SCREEN_VERSION} "
+                        "(arrange the screen on the page and Download the file again)")
+        return None
+    for i, ws in enumerate(s["workspaces"]):
+        where = f"screen.workspaces[{i}]"
+        if not isinstance(ws, dict) or not isinstance(ws.get("name"), str) or not isinstance(ws.get("id"), str):
+            problems.append(f"{where}: needs an id and a name")
+            continue
+        where = f"{where} ({ws['name']})"
+        kind = ws.get("kind", "dash")
+        if kind == "graph":
+            lines = ws.get("lines", [])
+            if not isinstance(lines, list) or any(x not in ids for x in lines):
+                bad = [x for x in lines if x not in ids] if isinstance(lines, list) else lines
+                problems.append(f"{where}: lines must list channel ids from 'channels' (unknown: {bad})")
+        elif kind == "dash":
+            items = ws.get("items", {})
+            if not isinstance(items, dict):
+                problems.append(f"{where}: items must be an object {{widget id: widget}}")
+                continue
+            for wid, w in items.items():
+                wh = f"{where} widget {wid}"
+                if not isinstance(w, dict) or w.get("show") not in SHOWS:
+                    problems.append(f"{wh}: 'show' must be one of {', '.join(SHOWS)}")
+                    continue
+                for k in ("x", "y", "w", "h"):
+                    if k in w and (not isinstance(w[k], int) or isinstance(w[k], bool) or w[k] < 0):
+                        problems.append(f"{wh}: {k} must be a whole number, 0 or more")
+                if w["show"] == "control":
+                    if w.get("control") not in ctl_ids:
+                        problems.append(f"{wh}: 'control' must name a control id from 'controls'")
+                    continue
+                lines = w.get("lines")
+                if not isinstance(lines, list) or not lines:
+                    problems.append(f"{wh}: needs 'lines', a list of channel ids")
+                    continue
+                bad = [x for x in lines + ([w["target"]] if "target" in w else []) if x not in ids]
+                if bad:
+                    problems.append(f"{wh}: unknown channel id(s) {', '.join(map(str, bad))}")
+        else:
+            problems.append(f"{where}: kind must be dash (widgets) or graph")
+    return s
+
+
 def parse(text: str, file: str = "", source: str = "uploaded") -> dict:
     """Check and normalise a config. Raises ConfigError listing every problem found."""
     if len(text.encode()) > MAX_BYTES:
@@ -232,6 +292,8 @@ def parse(text: str, file: str = "", source: str = "uploaded") -> dict:
         ctl_ids.add(ctl["id"])
         controls_out.append(ctl)
 
+    screen = _screen(data.get("screen"), ids, ctl_ids, problems)
+
     if not channels and not controls_out:
         problems.append("describes nothing: add channels and/or controls")
     if problems:
@@ -245,12 +307,12 @@ def parse(text: str, file: str = "", source: str = "uploaded") -> dict:
     return {
         "name": name.strip(), "file": file, "source": source, "text": text,
         "match": data.get("match"), "match_re": match_re,
-        "channels": channels, "groups": groups, "controls": controls_out,
+        "channels": channels, "groups": groups, "controls": controls_out, "screen": screen,
         # The same shape as a verified descriptor (descriptor.build), so the dashboard treats
         # a config device exactly like a self-describing one.
         "desc": {"name": name.strip(), "fw": "", "proto": None, "uid": "", "crc": crc,
                  "info": [["Config", f"{file} ({source})" if file else source]],
-                 "items": items, "groups": groups, "warnings": []},
+                 "items": items, "groups": groups, "warnings": [], "screen": screen},
     }
 
 
@@ -277,6 +339,11 @@ def load_all(user_dir: Path | None = None) -> tuple[list, list]:
         configs = [c for c in configs if c["name"] not in names] + mine
         problems += more
     return configs, problems
+
+
+def layout_key(name: str) -> str:
+    """Key of the page's saved screen for a device using this config (see dashboard.js)."""
+    return f"config:{name}"
 
 
 def file_name(name: str) -> str:

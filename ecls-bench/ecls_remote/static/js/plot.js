@@ -1,6 +1,8 @@
 // One live plot: a measured channel (plus any others its group puts on the same axis),
 // optionally with its target drawn as a dashed step line.
-// One y axis per plot, always: two different quantities get two plots, never two axes.
+// Dashboard plots have one y axis: two different quantities get two plots. A graph tab
+// (group.multiAxis) gives each unit its own axis instead: the first on the left, the others
+// on the right, their numbers in the colour of the unit's first line.
 //
 // Each frame the plot takes only the samples inside the visible time window (binary search),
 // and if there are more than ~2 per pixel it keeps the min and max of each pixel column.
@@ -131,7 +133,8 @@ export class Plot {
       '<span class="plot-unit"></span></div><div class="plot-body"></div>';
     this.el.querySelector(".swatch").style.background = colors[0];
     this.el.querySelector(".title").textContent = group.title || group.measured.label;
-    this.el.querySelector(".plot-unit").textContent = group.measured.unit || "";
+    // A graph tab has several units: each axis names its own, so the title doesn't.
+    this.el.querySelector(".plot-unit").textContent = group.multiAxis ? "" : group.measured.unit || "";
     container.appendChild(this.el);
     this.body = this.el.querySelector(".plot-body");
     this.u = null;          // created on the first fit() with a real size, see fit()
@@ -139,15 +142,23 @@ export class Plot {
     this.resize.observe(this.body);
   }
 
+  // Scale key per line: "y" for all on a dashboard plot; one per unit in a graph tab.
+  scaleOf(ch) {
+    if (!this.group.multiAxis) return "y";
+    const i = this.units.indexOf(ch.unit || "");
+    return i <= 0 ? "y" : `y${i}`;
+  }
+
   build(width, height) {
     const g = this.group, view = this.view;
     const ink = css("--muted"), grid = css("--grid");
     const clock = view.axis === "clock";
+    this.units = [...new Set(this.lines.map((ch) => ch.unit || ""))];
     const series = [{
       label: clock ? "Time" : "Time (s)",
       value: (u, v) => (v === null || v === undefined ? "–" : clock ? clockText(v, true) : v.toFixed(3)),
     }, ...this.lines.map((ch, i) => ({
-      label: ch.label, stroke: this.colors[i], width: 2, spanGaps: true, value: nearestValue,
+      label: ch.label, stroke: this.colors[i], width: 2, spanGaps: true, value: nearestValue, scale: this.scaleOf(ch),
       // Zoomed in far enough to tell samples apart: draw each one as a dot, so it is clear the
       // line only joins measured points.
       points: { show: (u, si, i0, i1) => i1 - i0 < u.bbox.width / devicePixelRatio / 8, size: 5, fill: this.colors[i] },
@@ -161,20 +172,33 @@ export class Plot {
     }
     const axis = { stroke: ink, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 },
                    font: `11px ${css("--font")}` };
+    const yRange = (u, min, max) => (min === max ? [min - 1, max + 1] : uPlot.rangeNum(min, max, 0.1, true));
+    const scales = {
+      x: { time: clock, range: () => [(this.windowStart() - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
+      y: { range: yRange },
+    };
+    const axes = [{ ...axis, values: xTicks(view), space: 70 }, { ...axis, size: 64 }];
+    if (g.multiAxis && this.units.length > 1) {
+      // Each unit's numbers in the colour of its first line, so it's clear which axis is whose.
+      const colorOfUnit = (u) => this.colors[this.lines.findIndex((ch) => (ch.unit || "") === u)];
+      axes[1] = { ...axis, size: 64, stroke: colorOfUnit(this.units[0]), label: this.units[0] || undefined, labelSize: 14 };
+      this.units.slice(1).forEach((u, i) => {
+        scales[`y${i + 1}`] = { range: yRange };
+        axes.push({ ...axis, scale: `y${i + 1}`, side: 1, size: 60, grid: { show: false }, stroke: colorOfUnit(u),
+                    label: u || undefined, labelSize: 14 });
+      });
+    }
     const opts = {
       width, height,
+      // Room above the top tick labels for the fps counter when there are axes on the right.
+      ...(g.multiAxis ? { padding: [18, 8, 0, 0] } : {}),
       series,
-      scales: {
-        x: { time: clock, range: () => [(this.windowStart() - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
-        y: { range: (u, min, max) => (min === max ? [min - 1, max + 1] : uPlot.rangeNum(min, max, 0.1, true)) },
-      },
-      axes: [
-        { ...axis, values: xTicks(view), space: 70 },
-        { ...axis, size: 64 },
-      ],
+      scales,
+      axes,
       // One series: the title names it, no legend. Several: the legend sits in the title row,
-      // where it can never cover the data (targets are often drawn near the top).
-      legend: { show: series.length > 2, live: true, mount: (self, el) => this.el.querySelector(".plot-head").appendChild(el) },
+      // where it can never cover the data (targets are often drawn near the top). Clicking a
+      // name in it hides that line until it's clicked again (graph tabs have their own chips).
+      legend: { show: !g.noLegend && series.length > 2, live: true, mount: (self, el) => this.el.querySelector(".plot-head").appendChild(el) },
       // The hover dot sits on the nearest real sample of each line (not between samples).
       cursor: { drag: { x: true, y: false }, points: { size: 7 } },
       hooks: {
@@ -190,13 +214,23 @@ export class Plot {
       },
     };
     this.u = new uPlot(opts, series.map(() => []), this.body);
-    this.u.over.addEventListener("dblclick", () => view.resetZoom());
-    // Wheel / trackpad: go back (and forward) in time. This pauses the view; Live returns.
+    for (const i of this.hidden || []) this.u.setSeries(i + 1, { show: false });
+    this.syncAxes();
+    // Wheel / trackpad: move back and forward in time (zoomed: the zoomed span moves). With
+    // Ctrl/⌘ held, or a trackpad pinch (which arrives as Ctrl+wheel): zoom around the pointer.
     this.u.over.addEventListener("wheel", (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        if (!e.deltaY) return;
+        const at = this.u.posToVal(e.offsetX, "x") * 1000 + this.origin();
+        view.zoomBy?.(e.deltaY > 0 ? 1.25 : 0.8, at);
+        return;
+      }
       const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
       if (!d) return;
       e.preventDefault();
-      view.scrollBy?.(d * view.windowMs / 1000);
+      const span = view.zoom ? view.zoom[1] - view.zoom[0] : view.windowMs;
+      view.scrollBy?.(d * span / 1000);
     }, { passive: false });
     // Note mode: a click picks the moment for the note.
     this.u.over.addEventListener("click", (e) => {
@@ -206,6 +240,8 @@ export class Plot {
     });
     this.badge = document.createElement("div");
     this.badge.className = "plot-badge";
+    // Zoomed: the badge is the way out (double-click is for changing a widget's style).
+    this.badge.addEventListener("click", () => { if (view.zoom) view.resetZoom(); });
     this.body.appendChild(this.badge);
     this.stats = document.createElement("div");        // like Synex: redraws per second, samples shown
     this.stats.className = "plot-stats";
@@ -290,6 +326,26 @@ export class Plot {
     this.badge.textContent = this.view.badge || "";
     this.badge.hidden = !this.view.badge;
     this.u.setData(data);
+  }
+
+  // Hide or show line i (0 = the first line) without rebuilding; kept across rebuilds.
+  setHidden(i, hidden) {
+    this.hidden = new Set(this.hidden || []);
+    if (hidden) this.hidden.add(i); else this.hidden.delete(i);
+    if (!this.u) return;
+    this.u.setSeries(i + 1, { show: !hidden });
+    this.syncAxes();
+  }
+
+  // Graph tab: an axis whose lines are all hidden goes too (an empty scale only confuses).
+  syncAxes() {
+    if (!this.group.multiAxis || !this.u || this.units.length < 2) return;
+    this.units.forEach((u, k) => {
+      const visible = this.lines.some((ch, i) => (ch.unit || "") === u && !this.hidden?.has(i));
+      const axis = this.u.axes[k + 1];
+      if (axis && axis.show !== visible) axis.show = visible;
+    });
+    this.u.redraw(false, true);
   }
 
   destroy() {

@@ -34,10 +34,11 @@ class _Conn:
 
 
 class TcpServer:
-    def __init__(self, session, port: int):
+    def __init__(self, session, port: int, allow=None):
         self.session = session
         self.port = port
         self.server = None
+        self.allow = allow              # () -> bool: may a device connect now? (one device at a time)
 
     async def start(self):
         self.server = await asyncio.start_server(self._handle, "0.0.0.0", self.port)
@@ -50,6 +51,9 @@ class TcpServer:
             await self.server.wait_closed()
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        if self.allow is not None and not self.allow():
+            writer.close()
+            return
         sock = writer.get_extra_info("socket")
         if sock is not None:
             # Send small command frames immediately instead of waiting to batch them.

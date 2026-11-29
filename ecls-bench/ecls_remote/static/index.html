@@ -42,8 +42,8 @@
   <!-- Record panel: an ordinary panel, not a blocking prompt, so the screen keeps running. -->
   <form class="popover rec-pop" id="rec-pop" hidden aria-label="Start a recording">
     <h3>New recording</h3>
-    <label class="field">Name (optional)
-      <input id="rec-name" maxlength="60" autocomplete="off" placeholder="e.g. pump test 2">
+    <label class="field">Name
+      <input id="rec-name" maxlength="60" autocomplete="off" placeholder="e.g. pump test 2" required>
     </label>
     <label class="field">Save in folder
       <span class="row">
@@ -98,33 +98,56 @@
       <button type="button" class="btn ghost" id="replay-exit">Back to live</button>
     </div>
     <div class="toolbar">
-      <div class="ws-tabs" id="ws-tabs" role="tablist" aria-label="Workspaces" hidden></div>
+      <button type="button" class="btn ghost ch-toggle" id="channels-toggle" aria-controls="chpanel" aria-expanded="false"
+              title="Show or hide the channel list">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        Channels</button>
+      <div class="ws-tabs" id="ws-tabs" role="tablist" aria-label="Tabs" hidden></div>
       <label>Window
         <select id="window">
           <option value="5">5 s</option><option value="10">10 s</option><option value="30" selected>30 s</option>
           <option value="60">1 min</option><option value="300">5 min</option><option value="600">10 min</option>
+          <option value="1800">30 min</option><option value="3600">1 h</option>
         </select>
       </label>
-      <label>Time
-        <select id="axis">
-          <option value="since" selected>seconds since connect</option><option value="clock">clock time</option>
-        </select>
-      </label>
+      <div class="zoom-btns" role="group" aria-label="Zoom">
+        <button type="button" class="btn ghost" id="zoom-out" title="Zoom out (Ctrl/⌘ + scroll over a plot also zooms)" aria-label="Zoom out">−</button>
+        <button type="button" class="btn ghost" id="zoom-in" title="Zoom in (or drag across a plot)" aria-label="Zoom in">+</button>
+      </div>
       <button type="button" class="btn ghost" id="pause">Pause</button>
-      <button type="button" class="btn ghost" id="reset-zoom" hidden>Reset zoom</button>
-      <span class="hint">Drag across a plot to zoom, double-click to reset</span>
+      <span class="hint" id="toolbar-hint">Drag across a plot to zoom in · scroll to move in time · double-click a widget to change its style</span>
       <button type="button" class="btn note-btn" id="note-btn" hidden
               title="Add a note to the recording: then click the moment on any plot">+ Note</button>
       <div class="layout-tools">
         <button type="button" class="btn ghost" id="layout-undo" hidden title="Undo (Ctrl+Z / ⌘Z)">↶ Undo</button>
         <button type="button" class="btn ghost" id="layout-redo" hidden title="Redo (Ctrl+Shift+Z / ⌘⇧Z)">↷ Redo</button>
-        <select id="layout-add" aria-label="Add a widget to this workspace" hidden></select>
         <button type="button" class="btn ghost" id="layout-reset" hidden>Reset layout</button>
         <button type="button" class="btn ghost" id="layout-edit"
-                title="Move, resize, remove and add widgets; add workspaces. Saved for this device.">Edit layout</button>
+                title="Add, move, resize and remove widgets; add tabs. Saved for this device.">Edit layout</button>
       </div>
     </div>
-    <div class="grid-wrap">
+    <div class="view-banner" id="view-banner" hidden role="status">
+      <span id="vb-text"></span>
+      <button type="button" class="btn ghost" id="vb-zoom">Zoom out</button>
+      <button type="button" class="btn" id="vb-live">Back to live</button>
+    </div>
+    <div class="ws-body">
+    <aside class="chpanel" id="chpanel" hidden aria-label="Channels">
+      <div class="ch-head">
+        <div class="ch-title"><h2>Channels</h2>
+          <button type="button" class="icon-btn" id="ch-close" aria-label="Close the channel list" title="Close">×</button></div>
+        <input type="search" id="ch-search" placeholder="Search name, unit, section" aria-label="Search channels" autocomplete="off">
+        <div class="ch-filters" id="ch-filters">
+          <button type="button" data-f="all" aria-pressed="true">All</button>
+          <button type="button" data-f="on" aria-pressed="false">On this tab</button>
+          <button type="button" data-f="off" aria-pressed="false">Not shown</button>
+        </div>
+        <p class="ch-hint" id="ch-hint"></p>
+      </div>
+      <div class="ch-list" id="ch-list"></div>
+    </aside>
+    <div class="graph-view" id="graph-view" hidden></div>
+    <div class="grid-wrap" id="grid-wrap">
       <div class="grid-stack" id="grid"></div>
       <div class="empty-state" id="empty">
         <h1>Waiting for data</h1>
@@ -132,6 +155,7 @@
            printf text like <code>Flow: 1.25</code>. Connect over Wi-Fi (the ESP32 dials in) or open a
            USB serial port in the drawer below.</p>
       </div>
+    </div>
     </div>
   </main>
 
@@ -291,23 +315,36 @@
 
       <h3>4. Read the plots</h3>
       <ul>
-        <li><b>Window</b> sets how much time is shown; <b>Time</b> switches between seconds since
-          the device connected and clock time.</li>
-        <li><b>Scroll</b> with the mouse wheel (or trackpad) over a plot to go back in time, also
-          while recording. <b>Pause</b> freezes the view; <b>Resume</b> or <b>Live</b> returns to now.</li>
-        <li><b>Drag</b> across a plot to zoom into that time; double-click to zoom out. Hover to read
-          exact values; zoomed in, the dots are the actual samples.</li>
+        <li>Time is clock time. <b>Window</b> sets how much is shown.</li>
+        <li><b>Scroll</b> with the mouse wheel (or trackpad) over a plot to move back and forward in
+          time, also while recording and while zoomed. <b>Pause</b> freezes the view; a banner at the
+          top says so, and <b>Back to live</b> returns to now.</li>
+        <li><b>Zoom:</b> drag across a plot to zoom into that time; <b>−</b> / <b>+</b> (next to
+          Window) or Ctrl/⌘ + scroll (trackpad: pinch) zoom out and in around the pointer. Hover to
+          read exact values; zoomed in, the dots are the actual samples.</li>
+        <li><b>Colour:</b> click the colour square on a plot, tile or gauge (or a graph chip) to pick
+          another.</li>
+        <li><b>Hide a line for now:</b> click its name in the plot's legend (or the eye on a graph
+          tab's chip). Click again to bring it back.</li>
         <li>Amber dashed lines are notes (N1, N2…), blue ones are control changes.</li>
       </ul>
 
       <h3>5. Arrange the screen</h3>
       <ul>
-        <li><b>Edit layout</b>: drag widgets, resize them from the bottom-right corner, remove (×) or
-          add widgets (also a second copy of one). The ⚙ on a widget changes how it is shown
-          (value tile, gauge, plot) and its colour. <b>Undo</b> or Ctrl+Z steps back. <b>Done</b>
-          saves it for this device.</li>
-        <li><b>Workspaces</b> are the tabs above the plots; add, rename (double-click) or delete them
-          in edit mode.</li>
+        <li><b>Channels</b> (left of the tabs) opens the list of everything the device sends, by
+          section, with live values and a search box. Close it with ×.</li>
+        <li><b>Double-click</b> any widget to change its style: plot → value tile → gauge.</li>
+        <li><b>Edit layout</b>: click empty space and the channel list opens; press + next to a
+          channel and its widget goes where you clicked. Or drag a channel onto empty space (new
+          widget) or onto a plot (another line with the same unit). Drag widgets to move them,
+          their edges to resize, × to remove, ⚙ for style, lines, target, colours and title.
+          <b>Undo</b> or Ctrl+Z steps back. <b>Done</b> saves it for this device.</li>
+        <li><b>+ Graph</b> adds a graph tab: one big plot with any channels, each unit on its own
+          axis. Add lines with + in the channel list (no need for Edit layout), hide one with its
+          eye, × to take it off. Double-click the tab to rename it.</li>
+        <li><b>One setup file per device:</b> Links &gt; Device config &gt; <b>Download</b> saves the
+          device's channels, controls and this screen in one file; <b>Upload…</b> on another PC gives
+          the same screen. <b>Reset layout</b> goes back to the file's screen.</li>
       </ul>
 
       <h3>6. Record, take notes, replay</h3>

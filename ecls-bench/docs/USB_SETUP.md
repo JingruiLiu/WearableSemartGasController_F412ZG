@@ -114,9 +114,25 @@ sensor-only test, leave the blowers disconnected or unpowered.
 
 **The screen.** **Main** tab: Sweep flow with its setpoint (dashed), EGCO2 with its target, the
 blower PWM gauge, Exhaust CO2, and the controls. **Control** tab: PID gains and PID terms.
-Names, units and ranges come from the device config `ecls_remote/configs/rui_ecls.json`
-(see [CONFIG.md](CONFIG.md) to change it). **Edit layout** lets you move, resize, remove and add
-widgets. Mouse wheel over a plot scrolls back in time, drag zooms, double-click resets.
+**Flow & CO2**: a graph tab with sweep flow, EGCO2 and blower PWM on one plot, each on its own axis.
+Names, units, sections and this default screen come from the device's setup file
+`ecls_remote/configs/rui_ecls.json` (see [CONFIG.md](CONFIG.md)).
+
+- **Channels** (left of the tabs) lists everything the board sends, by section, with live
+  values and a search box. Close it with ×.
+- **Double-click** a widget to change its style: plot → value tile → gauge.
+- **Edit layout**: click empty space (the channel list opens) and press + next to a channel: its
+  widget goes where you clicked. Or drag a channel onto empty space, or onto a plot to add a
+  line with the same unit. Drag widgets to move, their edges to resize, × to remove, ⚙ for
+  style, lines, target, colours and title. **Done** saves it.
+- **+ Graph** adds a graph tab: any channels on one plot, each unit on its own axis. Add lines
+  with + in the channel list; the eye on a line's chip hides it for now, × takes it off.
+- To hide a line on a dashboard plot for now, click its name in the plot's legend.
+- Mouse wheel over a plot moves through time (also when zoomed); drag zooms in; − / + next to
+  Window or Ctrl/⌘ + scroll zoom out and in. Click a colour square to change a colour.
+- One device at a time: disconnect one (Links) before connecting another.
+- Links > Device config > **Download** saves the device's whole setup, including your screen,
+  in one file; **Upload…** it on the lab PC to get the same screen.
 
 **Controls.** Press **Controls locked** to unlock (locks again after 60 s unused), set a value,
 **Set**. A control says "confirmed" only when her firmware prints its reply

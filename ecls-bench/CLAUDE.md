@@ -34,7 +34,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19); README.md = user guide
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (user fills it in). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Rui profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with Rui; sweep
   0.7-20 is from her control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
@@ -58,6 +58,24 @@ commands; the long-term goal is a universal, self-describing lab data platform
   labels; kp/ki/kd hidden in rui_ecls.json; "Forget" button for offline links (hub._forget, tcp gets a
   fresh session); default layout: no tile for a value already in a plot, Control tab plots only
   multi-line groups. tEGCO2 control stays on Main (user decision). Tests use make_app(data_dir=tmp).
+- 2026-11-23 (not committed): display redesign (user decisions: Synex-style channel panel that
+  closes; double-click ALWAYS cycles plot->tile->gauge, zoom-out moved to the "Zoomed" badge /
+  Reset zoom; edit behind button; click empty space in edit mode opens the panel and places the
+  next widget there; multiple graph tabs, time only (no X-Y), any units with one axis each, eye =
+  temporary hide; ONE setup file per device: config gains channel "topic" + "screen"). Layout
+  format v2 in static/js/layoutmodel.js (refs = channel ids, "n:id" for 2nd+ device; saved layout
+  key for configs = "config:<name>", no checksum). Download merges the saved screen into the file;
+  uploading a file with a screen deletes the saved one. Mockup artifact:
+  https://claude.ai/artifact/HXRDx7Zi4vkb6yuopFC3B2. Checked in headless Chrome (puppeteer-core in
+  scratchpad, sim over TCP).
+- 2026-11-23 round 2 (user feedback): grid rows 40 px, layout/screen format v3 (config refuses
+  other screen versions), fixed widget sizes (no size-to-content; double-click never moves others,
+  gauge skipped under 4 rows), resize all sides; click empty space -> snapped suggested space
+  (suggestSpot), click it -> "Add here" popup; edit mode adds empty rows below. Clock time only;
+  zoom −/+ buttons + Ctrl/⌘/pinch wheel, pan while zoomed; one banner (paused/zoomed), no plot
+  badges, no toasts on double-click. Colours: every channel one of 8 by device order, distinct
+  within a plot, click any swatch to change. One device at a time (hub refuses 2nd link, notice
+  msg; forgets offline leftovers; idle Wi-Fi listener = a line, not a card). Recording needs a name.
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)

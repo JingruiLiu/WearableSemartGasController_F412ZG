@@ -169,6 +169,21 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"[Plot][Current Flow:", got)
         self.assertIn(b"Target EGCO2 = 41", got)
 
+    async def test_one_device_at_a_time(self):
+        # While a USB device is connected, the ESP32 (here: the simulator over TCP) is hung up on.
+        import tty
+        if not hasattr(os, "openpty"):
+            self.skipTest("needs a pseudo-terminal")
+        p = subprocess.Popen([sys.executable, "-u", "-m", "ecls_remote.sim", "--style", "lab", "--unframed",
+                              "--pty", "--rate", "30"], stdout=subprocess.PIPE, text=True)
+        self.procs.append(p)
+        port = p.stdout.readline().split("ready: ")[1].split()[0]
+        await self.ws.send_json({"type": "serial_open", "port": port, "baud": 115200})
+        await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == f"serial:{port}")
+        self.sim("--style", "lab", "--rate", "30")
+        msg = await self.wait_for(lambda m: m["type"] == "notice", timeout=8)
+        self.assertIn("one device at a time", msg["text"])
+
     async def test_forget_offline_links(self):
         # A USB link that is offline disappears; the Wi-Fi link comes back empty, still listening.
         self.sim("--style", "lab", "--rate", "30")
@@ -186,6 +201,15 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
                             any(s["sid"] == "tcp" and not s["channels"] for s in m["list"]))
         self.sim("--style", "lab", "--rate", "30")                          # listener still works
         await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == "tcp")
+
+        # One device at a time: a USB port isn't opened while the Wi-Fi device is connected.
+        await self.ws.send_json({"type": "serial_open", "port": "/dev/does-not-exist", "baud": 115200})
+        msg = await self.wait_for(lambda m: m["type"] == "notice")
+        self.assertIn("One device at a time", msg["text"])
+        self.procs[-1].terminate()
+        self.procs[-1].wait(timeout=5)
+        await self.wait_for(lambda m: m["type"] == "sessions" and
+                            any(s["sid"] == "tcp" and not s["connected"] for s in m["list"]))
 
         sid = "serial:/dev/does-not-exist"
         await self.ws.send_json({"type": "serial_open", "port": "/dev/does-not-exist", "baud": 115200})

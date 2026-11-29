@@ -41,7 +41,11 @@ function canForget(s) {
 }
 
 export function renderLinks(el, sessions, tcp, onDisconnect, onForget) {
-  el.innerHTML = sessions.map((s) => {
+  // The Wi-Fi listener with nothing on it is a line, not a card (it isn't a device).
+  const idleTcp = (s) => s.transport === "tcp" && !s.connected && !canForget(s);
+  const listening = sessions.some(idleTcp) && tcp && tcp.port
+    ? `<p class="links-note">Wi-Fi: waiting for the ESP32 on port ${esc(tcp.port)} (PC_HOST = ${esc(tcp.ip)}).</p>` : "";
+  el.innerHTML = listening + sessions.filter((s) => !idleTcp(s)).map((s) => {
     const st = s.stats;
     let sub = s.connected ? s.peer : "";
     if (s.transport === "tcp") {

@@ -42,11 +42,24 @@ function confirmDialog(title, detail, okLabel = "Change it") {
   return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
 }
 
+// Short messages at the bottom of the screen (what an action just did).
+let toastTimer;
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+}
+
 const panel = new ControlPanel(sendRequest, confirmDialog);
 const dashboard = new Dashboard({
-  window: $("window"), axis: $("axis"), pause: $("pause"), resetZoom: $("reset-zoom"),
-  layout: { grid: $("grid"), tabs: $("ws-tabs"), edit: $("layout-edit"), add: $("layout-add"),
+  window: $("window"), pause: $("pause"), zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), toast,
+  banner: $("view-banner"), bannerText: $("vb-text"), bannerZoom: $("vb-zoom"), bannerLive: $("vb-live"),
+  layout: { grid: $("grid"), gridWrap: $("grid-wrap"), graph: $("graph-view"), tabs: $("ws-tabs"), edit: $("layout-edit"),
             reset: $("layout-reset"), undo: $("layout-undo"), redo: $("layout-redo"), empty: $("empty") },
+  channels: { panel: $("chpanel"), list: $("ch-list"), search: $("ch-search"), filters: $("ch-filters"),
+              close: $("ch-close"), toggle: $("channels-toggle"), hint: $("ch-hint") },
 }, store, panel, (msg) => link.send(msg));
 link.on("layout", (msg) => dashboard.workspace.receive(msg));
 
@@ -195,6 +208,7 @@ link.on("hello", (msg) => {
 link.on("term", (msg) => term.add(msg.sid, msg.items, shortName(msg.sid)));
 link.on("samples", (msg) => liveStore.add(msg.sid, msg.data));
 link.on("forgotten", (msg) => liveStore.forget(msg.sid));
+link.on("notice", (msg) => toast(msg.text));
 
 // Short tag for terminal lines: "WiFi", or the last part of the serial port name.
 function shortName(sid) {

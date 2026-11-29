@@ -53,6 +53,11 @@ export class RecordingUI {
     });
     els.recPop.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (!/[A-Za-z0-9]/.test(els.recName.value)) {      // a recording needs a name you can find it by
+        this.showError("Give the recording a name (letters or numbers), e.g. \u201cpump test 2\u201d.");
+        els.recName.focus();
+        return;
+      }
       hooks.send({ type: "record_start", name: els.recName.value.trim(), folder: els.recFolder.value.trim(),
                    layout_key: hooks.layoutKey() });
     });

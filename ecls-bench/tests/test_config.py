@@ -94,6 +94,48 @@ class Parse(unittest.TestCase):
         self.assertIn("format 2", problems(minimal(ecls_remote_config=2))[0])
 
 
+SCREEN = {"v": 3, "workspaces": [
+    {"id": "main", "name": "Main", "kind": "dash", "items": {
+        "p1": {"show": "plot", "lines": ["flow"], "x": 0, "y": 0, "w": 6, "h": 6},
+        "c1": {"show": "control", "control": "F"}}},
+    {"id": "g1", "name": "Graph 1", "kind": "graph", "lines": ["flow"]}]}
+FLOW_CTL = [{"id": "F", "kind": "SP", "label": "Flow", "min": 0, "max": 10, "command": "F={value}", "report": "flow"}]
+
+
+class Screen(unittest.TestCase):
+    """The setup file's 'screen' (how the device is shown) and channel topics."""
+
+    def test_rui_has_topics_and_a_screen(self):
+        cfg = config.parse(RUI.read_text(), RUI.name, "built-in")
+        self.assertEqual(cfg["desc"]["items"]["egco2"]["topic"], "CO2")
+        self.assertEqual([w["kind"] for w in cfg["screen"]["workspaces"]], ["dash", "dash", "graph"])
+        self.assertIs(cfg["desc"]["screen"], cfg["screen"])          # the page gets it with the config
+
+    def test_valid_screen(self):
+        cfg = config.parse(json.dumps(minimal(controls=FLOW_CTL, screen=SCREEN)))
+        self.assertEqual(cfg["screen"]["workspaces"][1]["lines"], ["flow"])
+        self.assertIsNone(config.parse(json.dumps(minimal()))["screen"])     # optional
+
+    def test_screen_problems_are_listed(self):
+        bad = {"v": 3, "workspaces": [
+            {"id": "m", "name": "Main", "items": {
+                "a": {"show": "pie", "lines": ["flow"]},
+                "b": {"show": "plot", "lines": ["nope"]},
+                "c": {"show": "control", "control": "NOPE"},
+                "d": {"show": "tile", "lines": ["flow"], "w": -1}}},
+            {"id": "g", "name": "G", "kind": "graph", "lines": ["ghost"]},
+            {"id": "x", "name": "X", "kind": "bubbles"}]}
+        p = "\n".join(problems(minimal(controls=FLOW_CTL, screen=bad)))
+        for want in ["'show' must be one of", "unknown channel id(s) nope", "'control' must name a control",
+                     "w must be a whole number", "unknown: ['ghost']", "kind must be dash"]:
+            self.assertIn(want, p)
+        self.assertIn("needs a 'workspaces' list", problems(minimal(screen={"tabs": []}))[0])
+        self.assertIn("screen format 2", problems(minimal(screen={"v": 2, "workspaces": [{"id": "m", "name": "M"}]}))[0])
+
+    def test_topic_must_be_text(self):
+        self.assertIn("topic must be text", problems({"name": "x", "channels": [{"id": "a", "topic": 3}]})[0])
+
+
 class InSession(unittest.TestCase):
     def setUp(self):
         self.cfgs = config.load_all()[0]
@@ -190,6 +232,26 @@ class Upload(unittest.TestCase):
         hub2 = Hub(None, log_dir=self.tmp / "logs")
         self.assertEqual(hub2._session("serial:x", "serial", "USB").profile["name"], "Test rig")
         self.assertIsNone(hub2._session("serial:y", "serial", "USB").profile)
+
+    def test_download_includes_the_arranged_screen(self):
+        text = json.dumps(minimal(controls=FLOW_CTL))
+        self.assertTrue(self.hub.config_upload("serial:x", "rig.json", text)["ok"])
+        self.assertEqual(self.hub.config_text("test_rig.json"), text)                # nothing arranged yet
+        self.hub.layouts.save(config.layout_key("Test rig"), {**SCREEN, "active": "g1"})
+        data = json.loads(self.hub.config_text("test_rig.json"))
+        self.assertEqual(data["screen"], SCREEN)                                     # without "active"
+        self.assertEqual(data["channels"], minimal()["channels"])
+        config.parse(json.dumps(data))                                               # and it uploads again
+
+    def test_upload_with_screen_replaces_the_saved_one(self):
+        key = config.layout_key("Test rig")
+        self.hub.layouts.save(key, SCREEN)
+        r = self.hub.config_upload("serial:x", "rig.json", json.dumps(minimal(controls=FLOW_CTL)))
+        self.assertIsNone(r["screen_key"])                                           # no screen in the file:
+        self.assertIsNotNone(self.hub.layouts.load(key))                             # the arranged one stays
+        r = self.hub.config_upload("serial:x", "rig.json", json.dumps(minimal(controls=FLOW_CTL, screen=SCREEN)))
+        self.assertEqual(r["screen_key"], key)
+        self.assertIsNone(self.hub.layouts.load(key))                                # the file's screen wins
 
     def test_bad_upload_changes_nothing(self):
         r = self.hub.config_upload("serial:x", "bad.json", json.dumps({"name": "x", "channels": [{"min": 1}]}))

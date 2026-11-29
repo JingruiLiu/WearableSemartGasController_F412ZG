@@ -27,6 +27,9 @@ class BrowserCode(unittest.TestCase):
     def test_channel_grouping(self):
         self.run_js("groups.test.mjs", "groups.js")
 
+    def test_screen_model(self):
+        self.run_js("layoutmodel.test.mjs", "layoutmodel.js")
+
 
 if __name__ == "__main__":
     unittest.main()

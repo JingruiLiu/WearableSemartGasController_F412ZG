@@ -1,4 +1,4 @@
-# ECLS-Remote v1.0.0
+# ECLS-Remote v2.0.0
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, a terminal, recording and replay, in a web browser. It runs on the lab PC; nothing
@@ -104,10 +104,25 @@ is refused with a list of what to fix. The same works for any other device. Form
 
 ### Arranging the screen
 
-**Edit layout** (toolbar): drag and resize widgets, remove (×) and re-add them (also a second
-copy), **⚙** to show a value as a tile, gauge or plot and to change its colour, **Undo** /
-Ctrl+Z, add workspaces (tabs). **Done** freezes it again. It is saved for that device in
-`layouts/`. **Reset layout** goes back to the automatic one.
+- **Channels** (toolbar, left) opens a list of every channel by section (from the setup file's
+  `topic`s), with live values, a search box and a mark on what's on the current tab.
+- **Double-click** any widget to change its style: plot → value tile → gauge.
+- **Edit layout**: click empty space (the channel list opens; the next widget goes there) and
+  press + next to a channel, or drag a channel onto empty space or onto a plot (another line,
+  same unit). Drag to move, drag edges to resize, × to remove, **⚙** for style, lines, target,
+  colours and title. **Undo** / Ctrl+Z. **+ Tab** adds a dashboard tab. **Done** freezes it again.
+- **+ Graph** (any time) adds a graph tab: any channels on one plot against time, each unit on
+  its own axis. The eye on a line hides it for now; × takes it off. On dashboard plots, click a
+  line's name in the legend to hide it.
+- Widgets snap to a grid (12 columns, 40 px rows) and keep their size: changing a widget's style
+  never moves the others. Resize from any edge or corner. Click a colour square to recolour.
+- **Zoom:** drag across a plot, − / + next to Window, or Ctrl/⌘ + scroll; scroll moves through
+  time, also zoomed. One banner at the top says when the view is paused or zoomed. Time is
+  always clock time.
+- **One device at a time:** while one is connected, another is refused (disconnect it first);
+  connecting a new one forgets the old one's widgets.
+- Saved for that device in `layouts/`. **Reset layout** goes back to the setup file's `screen`
+  (or the automatic one). **Download** in Links > Device config writes your screen into the file.
 
 ### Without hardware
 
@@ -169,10 +184,18 @@ Optional after that:
 
 ## Version history
 
-- **Unreleased (dev_logger, 2026-11-19)**: tested over USB on the real board. Device configs (JSON
-  on the PC, docs/CONFIG.md) replace profiles; **Forget** for offline links; leaner default
-  layout; narrow plots fixed; id/serial lines no longer plotted; simulator `--serial PORT`
-  (Windows); USB guide docs/USB_SETUP.md.
+- **2.0.0** (2026-11-29): display redesign and USB tested on the real board.
+  - Channel panel (sections, search, live values); double-click a widget to change its style;
+    add widgets by clicking empty space (snapped suggested space + "Add here" popup) or dragging
+    channels; several lines per plot; resize from any side; widgets on a 40 px grid that keep
+    their size.
+  - Graph tabs: any channels on one time plot, each unit on its own axis, hide lines.
+  - Clock time only; zoom −/+ and Ctrl/⌘ + scroll; scroll through time while zoomed; one
+    paused/zoomed banner. Click a colour square to recolour; every channel gets a colour.
+  - One setup file per device: device configs (docs/CONFIG.md) with channel `topic`s and the
+    `screen`; Download includes your arranged screen.
+  - One device at a time; **Forget** for offline links; recordings need a name.
+  - Simulator `--serial PORT` (Windows, com0com); USB guide docs/USB_SETUP.md.
 
 - **1.0.0** (2026-10-19): first version. USB serial and Wi-Fi (TCP) links with Phase 5 framing;
   compat adapter for printf firmware; device descriptor v1; live plots with targets, tiles,

@@ -2,37 +2,38 @@
   "ecls_remote_config": 1,
   "name": "Rui ECLS firmware",
   "about": [
-    "Default config for Rui's ECLS firmware (firmware/lab_reference), which has no descriptor.",
+    "Default setup for Rui's ECLS firmware (firmware/lab_reference), which has no descriptor.",
     "It is used automatically for a device whose output matches 'match'. Format: docs/CONFIG.md.",
     "Channel ids are the labels her printf lines use, as ids: '[Plot][Current Flow: 1.2]' -> current_flow.",
     "LIMITS: her setters don't check their inputs, so the control limits here are the only guard.",
     "Sweep 0.7-20 LPM is SWEEP_OUT_MIN/MAX in control.h; tEGCO2 and the PID gain limits are",
-    "PLACEHOLDERS: confirm them with Rui. EGCO2 [mmHg] = Exhaust CO2 [vol%] x 7.6 (VOL_PCT_TO_MMHG)."
+    "PLACEHOLDERS: confirm them with Rui. EGCO2 [mmHg] = Exhaust CO2 [vol%] x 7.6 (VOL_PCT_TO_MMHG).",
+    "'screen' is the default screen; arranging it on the page and pressing Download gives a file with yours."
   ],
   "match": "\\[Plot\\]\\[Current Flow:|\\[Blower M\\d Sweep is",
 
   "channels": [
-    {"id": "current_flow",  "label": "Sweep flow",       "unit": "LPM",  "min": 0, "max": 20},
-    {"id": "flow_setpoint", "label": "Sweep setpoint",   "unit": "LPM",  "min": 0, "max": 20, "kind": "SP"},
-    {"id": "egco2",         "label": "EGCO2",            "unit": "mmHg", "min": 0, "max": 80,
+    {"id": "current_flow",  "label": "Sweep flow",       "unit": "LPM",  "min": 0, "max": 20, "topic": "Sweep flow"},
+    {"id": "flow_setpoint", "label": "Sweep setpoint",   "unit": "LPM",  "min": 0, "max": 20, "kind": "SP", "topic": "Sweep flow"},
+    {"id": "manual_sweep",  "label": "Manual sweep",     "unit": "LPM",  "min": 0.7, "max": 20, "kind": "SP", "hint": "hidden", "topic": "Sweep flow"},
+    {"id": "egco2",         "label": "EGCO2",            "unit": "mmHg", "min": 0, "max": 80, "topic": "CO2",
      "from": "exhaust_co2", "scale": 7.6},
-    {"id": "target_egco2",  "label": "tEGCO2",           "unit": "mmHg", "min": 0, "max": 80, "kind": "SP"},
-    {"id": "exhaust_co2",   "label": "Exhaust CO2",      "unit": "vol%", "min": 0, "max": 10, "hint": "tile"},
-    {"id": "blower_m2_sweep", "label": "Blower PWM",     "unit": "",     "min": 0, "max": 1000, "hint": "gauge"},
-    {"id": "temperature",   "label": "CO2 sensor temp",  "unit": "°C",   "min": 0, "max": 60, "role": "diag"},
-    {"id": "manual_sweep",  "label": "Manual sweep",     "unit": "LPM",  "min": 0.7, "max": 20, "kind": "SP", "hint": "hidden"},
-    {"id": "flow_p",   "label": "Flow P",   "role": "diag"},
-    {"id": "flow_i",   "label": "Flow I",   "role": "diag"},
-    {"id": "flow_d",   "label": "Flow D",   "role": "diag"},
-    {"id": "pidflow",  "label": "Flow PID output", "min": 0, "max": 1000, "role": "diag"},
-    {"id": "sweep_p",  "label": "Sweep P",  "role": "diag"},
-    {"id": "sweep_i",  "label": "Sweep I",  "role": "diag"},
-    {"id": "sweep_d",  "label": "Sweep D",  "role": "diag"},
-    {"id": "sweep_e",  "label": "Sweep error", "unit": "mmHg", "role": "diag"},
-    {"id": "pidsweep", "label": "Sweep PID output", "unit": "LPM", "min": 0.7, "max": 20, "role": "diag"},
-    {"id": "kp", "label": "Flow Kp", "kind": "SP", "role": "tuning", "hint": "hidden"},
-    {"id": "ki", "label": "Flow Ki", "kind": "SP", "role": "tuning", "hint": "hidden"},
-    {"id": "kd", "label": "Flow Kd", "kind": "SP", "role": "tuning", "hint": "hidden"}
+    {"id": "target_egco2",  "label": "tEGCO2",           "unit": "mmHg", "min": 0, "max": 80, "kind": "SP", "topic": "CO2"},
+    {"id": "exhaust_co2",   "label": "Exhaust CO2",      "unit": "vol%", "min": 0, "max": 10, "hint": "tile", "topic": "CO2"},
+    {"id": "temperature",   "label": "CO2 sensor temp",  "unit": "°C",   "min": 0, "max": 60, "role": "diag", "topic": "CO2"},
+    {"id": "blower_m2_sweep", "label": "Blower PWM",     "unit": "",     "min": 0, "max": 1000, "hint": "gauge", "topic": "Blowers"},
+    {"id": "pidflow",  "label": "Flow PID output", "min": 0, "max": 1000, "role": "diag", "topic": "Flow PID"},
+    {"id": "flow_p",   "label": "Flow P",   "role": "diag", "topic": "Flow PID"},
+    {"id": "flow_i",   "label": "Flow I",   "role": "diag", "topic": "Flow PID"},
+    {"id": "flow_d",   "label": "Flow D",   "role": "diag", "topic": "Flow PID"},
+    {"id": "kp", "label": "Flow Kp", "kind": "SP", "role": "tuning", "hint": "hidden", "topic": "Flow PID"},
+    {"id": "ki", "label": "Flow Ki", "kind": "SP", "role": "tuning", "hint": "hidden", "topic": "Flow PID"},
+    {"id": "kd", "label": "Flow Kd", "kind": "SP", "role": "tuning", "hint": "hidden", "topic": "Flow PID"},
+    {"id": "pidsweep", "label": "Sweep PID output", "unit": "LPM", "min": 0.7, "max": 20, "role": "diag", "topic": "Sweep PID"},
+    {"id": "sweep_e",  "label": "Sweep error", "unit": "mmHg", "role": "diag", "topic": "Sweep PID"},
+    {"id": "sweep_p",  "label": "Sweep P",  "role": "diag", "topic": "Sweep PID"},
+    {"id": "sweep_i",  "label": "Sweep I",  "role": "diag", "topic": "Sweep PID"},
+    {"id": "sweep_d",  "label": "Sweep D",  "role": "diag", "topic": "Sweep PID"}
   ],
 
   "groups": [
@@ -55,5 +56,31 @@
        {"id": "Ki", "label": "Ki", "min": 0, "max": 10, "step": 0.001, "default": 0},
        {"id": "Kd", "label": "Kd", "min": 0, "max": 10, "step": 0.001, "default": 0}],
      "command": "[PID]{Kp} {Ki} {Kd}", "confirm": "Flow PID updated", "limits_confirmed": false}
-  ]
+  ],
+
+  "screen": {
+    "v": 3,
+    "workspaces": [
+      {"id": "main", "name": "Main", "kind": "dash", "items": {
+        "c1": {"show": "control", "control": "TEGCO2",    "x": 0, "y": 0, "w": 3, "h": 4},
+        "c2": {"show": "control", "control": "MSWEEP",    "x": 0, "y": 4, "w": 3, "h": 4},
+        "c3": {"show": "control", "control": "AUTOSWEEP", "x": 0, "y": 8, "w": 3, "h": 4},
+        "p1": {"show": "plot", "lines": ["current_flow"], "target": "flow_setpoint", "x": 3, "y": 0, "w": 6, "h": 6},
+        "p2": {"show": "plot", "lines": ["egco2"], "target": "target_egco2",         "x": 3, "y": 6, "w": 6, "h": 6},
+        "t1": {"show": "tile", "lines": ["exhaust_co2"],       "x": 9, "y": 0, "w": 3, "h": 3},
+        "g1": {"show": "gauge", "lines": ["blower_m2_sweep"],  "x": 9, "y": 3, "w": 3, "h": 6},
+        "t6": {"show": "tile", "lines": ["flow_setpoint"],     "x": 9, "y": 9, "w": 3, "h": 3}
+      }},
+      {"id": "diag", "name": "Control", "kind": "dash", "items": {
+        "c4": {"show": "control", "control": "FLOWPID", "x": 0, "y": 0, "w": 3, "h": 7},
+        "p3": {"show": "plot", "title": "Flow PID terms",  "lines": ["flow_p", "flow_i", "flow_d"],    "x": 3, "y": 0, "w": 6, "h": 6},
+        "p4": {"show": "plot", "title": "Sweep PID terms", "lines": ["sweep_p", "sweep_i", "sweep_d"], "x": 3, "y": 6, "w": 6, "h": 6},
+        "t2": {"show": "tile", "lines": ["pidflow"],     "x": 9, "y": 0, "w": 3, "h": 3},
+        "t3": {"show": "tile", "lines": ["pidsweep"],    "x": 9, "y": 3, "w": 3, "h": 3},
+        "t4": {"show": "tile", "lines": ["sweep_e"],     "x": 9, "y": 6, "w": 3, "h": 3},
+        "t5": {"show": "tile", "lines": ["temperature"], "x": 9, "y": 9, "w": 3, "h": 3}
+      }},
+      {"id": "graph1", "name": "Flow & CO2", "kind": "graph", "lines": ["current_flow", "egco2", "blower_m2_sweep"]}
+    ]
+  }
 }

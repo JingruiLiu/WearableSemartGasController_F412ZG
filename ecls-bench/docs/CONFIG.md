@@ -47,9 +47,14 @@ same as new firmware with a different descriptor would.
   "match": "\\[Plot\\]\\[Current Flow:",
   "channels": [ ... ],
   "groups":   [ ... ],
-  "controls": [ ... ]
+  "controls": [ ... ],
+  "screen":   { ... }
 }
 ```
+
+One file per device: what it sends (`channels`), what it accepts (`controls`) and how it is
+shown (`screen`). **Download** in Links > Device config gives the file with the screen as you
+arranged it, ready to share or upload on another PC.
 
 | Field | | |
 |---|---|---|
@@ -57,6 +62,7 @@ same as new firmware with a different descriptor would.
 | `name` | **required** | up to 60 characters; shown in the header and the device chip |
 | `match` | optional | a regular expression. Without it, the config is only used when chosen by name |
 | `channels`, `groups`, `controls` | at least one channel or control | below |
+| `screen` | optional | the default screen ([below](#screen)); without it the screen is built automatically |
 
 ### Channels
 
@@ -80,7 +86,8 @@ same as new firmware with a different descriptor would.
 | `min`, `max` | none | the range: tile bar, gauge scale |
 | `kind` | `"CH"` | `"SP"` for a target or setpoint (drawn dashed with its group) |
 | `role` | `"main"` | `"diag"` puts it on the Diagnostics tab |
-| `hint` | none | `"tile"` (no plot), `"gauge"` (dial, needs min and max), `"hidden"` |
+| `hint` | none | `"tile"` (no plot), `"gauge"` (dial, needs min and max), `"hidden"` (automatic screen only) |
+| `topic` | none | the section it is listed under in the Channels panel, e.g. `"CO2"` (sections in file order; without one: "Values" or "Diagnostics") |
 | `from`, `scale`, `offset` | | a **calculated** channel: `value = from × scale + offset` |
 
 A calculated channel is how a printed vol% becomes mmHg:
@@ -102,6 +109,35 @@ target:
 ```json
 {"name": "EGCO2", "ids": ["egco2", "target_egco2"]}
 ```
+
+### Screen
+
+The default screen: tabs of widgets, and graph tabs. You don't need to write it by hand:
+arrange the screen on the page (Edit layout, + Graph) and press **Download**. Uploading a file
+with a screen replaces the arrangement saved on that PC; **Reset layout** goes back to it.
+
+```json
+"screen": {"v": 3, "workspaces": [
+  {"id": "main", "name": "Main", "kind": "dash", "items": {
+    "c1": {"show": "control", "control": "TEGCO2", "x": 0, "y": 0, "w": 3, "h": 4},
+    "p1": {"show": "plot", "lines": ["current_flow"], "target": "flow_setpoint", "x": 3, "y": 0, "w": 6, "h": 6},
+    "t1": {"show": "tile", "lines": ["exhaust_co2"], "x": 9, "y": 0, "w": 3, "h": 3},
+    "g1": {"show": "gauge", "lines": ["blower_m2_sweep"], "title": "Blower", "x": 9, "y": 3, "w": 3, "h": 6}}},
+  {"id": "graph1", "name": "Flow & CO2", "kind": "graph", "lines": ["current_flow", "egco2"]}]}
+```
+
+| Widget field | | |
+|---|---|---|
+| `show` | **required** | `"plot"`, `"tile"`, `"gauge"` or `"control"` |
+| `lines` | required (not for controls) | channel ids; a tile or gauge shows the first |
+| `target` | optional | a channel drawn as the dashed target |
+| `control` | for `"control"` | a control id from `controls` |
+| `title`, `colors` | optional | own title; `{"channel id": "#rrggbb"}` |
+| `x`, `y`, `w`, `h` | optional | place and size: 12 columns wide, rows of 40 px (a plot is 6×6, a tile 3×3). Left out: placed automatically |
+
+`"v": 3` is the screen format (rows of 40 px); a file with an older screen is refused with a note to
+arrange the screen and Download again. A graph tab (`"kind": "graph"`) has `lines` (and `colors`) only: one plot against time, each unit on its own axis.
+Channels are named by id, so changing a label or unit keeps the screen.
 
 ### Controls
 
@@ -148,6 +184,7 @@ The file has to be valid JSON, 64 KB at most. The following are all refused with
 - a `{placeholder}` in a command that isn't `{value}` or one of its params (this catches typos
   like `{vaule}`);
 - an ACTION param its command never uses;
-- a group naming a channel that isn't listed.
+- a group naming a channel that isn't listed;
+- a screen widget with an unknown type, an unknown channel or control id, or a negative size.
 
 Every problem is listed at once, so one upload shows everything to fix.

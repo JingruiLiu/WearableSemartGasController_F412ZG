@@ -6,49 +6,87 @@
 // in step. It redraws at most RENDER_FPS times a second, and only what is on the active
 // workspace.
 
+import { ChannelPanel } from "./channels.js";
 import { ControlPanel } from "./controlpanel.js";
 import { Gauge } from "./gauge.js";
 import { groupChannels } from "./groups.js";
+import { autoLayout, buildCatalog, distinctColors, normalize } from "./layoutmodel.js";
 import { Plot } from "./plot.js";
 import { Tile } from "./tiles.js";
 import { Workspace } from "./workspace.js";
 
 const RENDER_FPS = 20;
-const SLOTS = 8;            // categorical colours --series-1..8, given out in order, never reused
+const SLOTS = 8;            // categorical colours --series-1..8
+const WINDOWS_S = [5, 10, 30, 60, 300, 600, 1800, 3600];   // the Window choices; zooming live steps through them
+const MIN_SPAN_MS = 500, MAX_SPAN_MS = 6 * 3600_000;
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 
 export class Dashboard {
   constructor(els, store, panel, send) {
     this.els = els;
     this.store = store;
     this.panel = panel;
-    this.colorSlot = new Map();      // channel key "sid|id" -> slot number (stable for the whole session)
+    this.colorIndex = new Map();     // channel key "sid|id" -> its place among the device's channels
     this.signature = "";
     this.startedAt = new Map();      // sid -> ms of first connect
-    this.workspace = new Workspace(els.layout, send);
+    this.catalog = null;
+    this.channels = new ChannelPanel(els.channels, store, {
+      onAdd: (ref) => this.workspace.addChannel(ref),
+      colorOf: (ch) => this.colorOf(ch),
+    });
 
     const self = this;
     this.view = {
-      windowMs: 30_000, axis: "since", paused: false, pausedAt: 0, zoom: null, x0: 0, x1: 0,
+      windowMs: 30_000, axis: "clock", paused: false, pausedAt: 0, zoom: null, x0: 0, x1: 0,
       notes: [],                       // [[t_ms, text]]: drawn as markers on the plots
       commands: [],                    // confirmed control changes: [{ t, sid, id, kind, report, label }]
       replay: null,                    // a Replay while replaying: its cursor is "now"
-      badge: "",                       // shown on every plot (e.g. "Paused")
+      badge: "",                       // per-plot badge: unused (one banner above the tabs says it)
       pickTime: null,                  // note mode: (t_ms, x, y) => ..., set by recording.js
       // Wheel over a plot: move back/forward in time. Live, that pauses the view on the past;
       // the data keeps arriving (and recording) underneath.
       scrollBy(ms) {
+        if (this.zoom) {                                   // zoomed: move the zoomed span, keep its size
+          const [a, b] = this.zoom, end = this.replay ? this.replay.end : Date.now();
+          const shift = Math.min(ms, end - b);
+          this.zoom = [a + shift, b + shift];
+          self.dirty = true;
+          return;
+        }
         if (this.replay) { this.replay.play(false); this.replay.seek(this.replay.cursor + ms); return; }
-        if (this.zoom) this.zoom = null;
         if (!this.paused) self.setPaused(true);
         const oldest = self.oldestSample();
         this.pausedAt = Math.min(Date.now(), Math.max(oldest + this.windowMs, this.pausedAt + ms));
         self.dirty = true;
       },
       t0: (sid) => self.startedAt.get(sid),
-      zoomTo(a, b) { this.zoom = [Math.min(a, b), Math.max(a, b)]; self.setPaused(true); },
+      zoomTo(a, b) { this.zoom = [Math.min(a, b), Math.max(a, b)]; if (!this.replay) self.setPaused(true); self.syncToolbar(); },
+      // Zoom in (factor < 1) or out (> 1), around time `at` (default: the middle). Live and not
+      // zoomed, it steps the Window and stays live; otherwise it zooms the paused view.
+      zoomBy(factor, at) {
+        if (!this.zoom && !this.paused && !this.replay) {
+          const s = this.windowMs / 1000;
+          const next = factor > 1 ? WINDOWS_S.find((w) => w > s) : [...WINDOWS_S].reverse().find((w) => w < s);
+          if (next) self.setWindow(next);
+          return;
+        }
+        const now = this.replay ? this.replay.cursor : this.paused ? this.pausedAt : Date.now();
+        const [a, b] = this.zoom || [now - this.windowMs, now];
+        const c = at ?? (a + b) / 2, span = Math.min(MAX_SPAN_MS, Math.max(MIN_SPAN_MS, (b - a) * factor));
+        let na = c - ((c - a) / (b - a)) * span, nb = na + span;
+        const end = this.replay ? this.replay.end : Date.now();
+        if (nb > end) { na -= nb - end; nb = end; }
+        this.zoomTo(na, nb);
+      },
       resetZoom() { this.zoom = null; self.dirty = true; self.syncToolbar(); },
       redraw() { self.dirty = true; },
     };
+    this.workspace = new Workspace(els.layout, send, {
+      make: (entry, box) => this.makeWidget(entry, box),
+      sig: (entry) => this.widgetSig(entry),
+      title: (entry) => this.titleOf(entry),
+      colorOf: (ch, ws) => this.colorOf(ch, ws),
+    }, { channels: this.channels, toast: els.toast, store: () => this.store, view: this.view });
     this.dirty = true;
     this.lastVersion = -1;
     this.lastFrame = 0;
@@ -67,9 +105,19 @@ export class Dashboard {
       this.dirty = true;
       this.syncToolbar();
     });
-    e.axis.addEventListener("change", () => { this.view.axis = e.axis.value; this.workspace.rebuildContents(); });
     e.pause.addEventListener("click", () => this.setPaused(!this.view.paused));
-    e.resetZoom.addEventListener("click", () => this.view.resetZoom());
+    e.zoomIn.addEventListener("click", () => this.view.zoomBy(0.5));
+    e.zoomOut.addEventListener("click", () => this.view.zoomBy(2));
+    e.bannerZoom.addEventListener("click", () => this.view.resetZoom());
+    e.bannerLive.addEventListener("click", () => this.setPaused(false));
+  }
+
+  setWindow(seconds) {
+    this.view.windowMs = seconds * 1000;
+    if ([...this.els.window.options].some((o) => Number(o.value) === seconds)) this.els.window.value = String(seconds);
+    this.view.zoom = null;
+    this.dirty = true;
+    this.syncToolbar();
   }
 
   setPaused(p) {
@@ -84,7 +132,21 @@ export class Dashboard {
     const e = this.els;
     e.pause.textContent = this.view.paused ? "▶ Back to live" : "Pause";
     e.pause.classList.toggle("active", this.view.paused);
-    e.resetZoom.hidden = !this.view.zoom;
+    this.syncBanner();
+  }
+
+  // One banner above the tabs (not a badge on every plot): paused or zoomed, and the way back.
+  syncBanner() {
+    const v = this.view, e = this.els;
+    let text = "";
+    if (v.zoom) text = `Zoomed in: ${clock(v.zoom[0])} – ${clock(v.zoom[1])}. Scroll to move through time; Ctrl/⌘ + scroll or − to zoom out.`;
+    else if (v.paused && !v.replay) text = `Paused at ${clock(v.pausedAt)}. Live data is still arriving (and recording). Scroll to move through time.`;
+    if (e.banner.dataset.text === text) return;
+    e.banner.dataset.text = text;
+    e.banner.hidden = !text;
+    e.bannerText.textContent = text;
+    e.bannerZoom.hidden = !v.zoom;
+    e.bannerLive.hidden = !!v.replay;
   }
 
   oldestSample() {
@@ -96,6 +158,7 @@ export class Dashboard {
   // Swap what the widgets read from (live store <-> a recording), and rebuild them.
   setStore(store) {
     this.store = store;
+    this.channels.setStore(store);
     this.signature = "";
     this.startedAt.clear();
     this.dirty = true;
@@ -103,109 +166,107 @@ export class Dashboard {
 
   // --------------------------------------------------------------- channels
   setSessions(sessions, controls) {
-    const channels = [];
-    for (const s of sessions) {
-      if (s.started_at) this.startedAt.set(s.sid, s.started_at);
-      for (const [id, ch] of Object.entries(s.channels)) channels.push({ sid: s.sid, id, ...ch });
-    }
+    for (const s of sessions) if (s.started_at) this.startedAt.set(s.sid, s.started_at);
     // A device config (uploaded or built-in) describes a device exactly like its own descriptor would.
     const descriptors = new Map(sessions.map((s) => [s.sid, s.config || (s.desc_state === "ok" && s.descriptor)])
       .filter(([, d]) => d));
-    const key = layoutKey(sessions, descriptors);
-    const sig = JSON.stringify([key, channels.map((c) => [c.sid, c.id, c.label, c.unit, c.min, c.max, c.hint, c.role]),
-      controls.map((c) => [c.sid, c.id, ControlPanel.signature(c)]), new Set(controls.map((c) => c.sid)).size]);
+    // One device at a time: the connected one, else the last one that sent something (its data
+    // stays on screen after unplugging until it is forgotten). The server refuses a second one.
+    const used = sessions.filter((s) => Object.keys(s.channels).length || (s.controls || []).length);
+    const current = used.find((s) => s.connected) || used[0];
+    sessions = current ? [current] : [];
+    const devices = sessions
+      .map((s) => ({ sid: s.sid, part: keyPart(s, descriptors.get(s.sid)), name: deviceLabel(s), screen: s.config && s.config.screen }))
+      .sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
+    const key = devices.map((d) => d.part).join(" + ") || null;
+    // Channels in their config's order (so the panel's sections and rows follow the file), then
+    // the rest in the order they arrived.
+    const channels = [];
+    for (const s of sessions) {
+      const order = s.config ? Object.keys(s.config.items) : [];
+      const rank = (id) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+      const ids = Object.keys(s.channels).map((id, i) => [id, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
+      for (const [id] of ids) channels.push({ sid: s.sid, id, ...s.channels[id] });
+    }
+    const sig = JSON.stringify([key, devices.map((d) => [d.sid, d.name, !!d.screen]),
+      channels.map((c) => [c.sid, c.id, c.label, c.unit, c.min, c.max, c.hint, c.role, c.kind, c.topic]),
+      controls.map((c) => [c.sid, c.id, ControlPanel.signature(c)]), devices.length > 1 && devices[0].screen]);
     if (sig === this.signature) return;
     this.signature = sig;
 
-    const groups = groupChannels(channels, descriptors);
-    for (const g of groups.main) {
-      for (const ch of [g.measured, ...g.extra]) {
-        const k = `${ch.sid}|${ch.id}`;
-        if (!this.colorSlot.has(k) && this.colorSlot.size < SLOTS) this.colorSlot.set(k, this.colorSlot.size + 1);
-      }
+    const catalog = buildCatalog(devices, channels, controls);
+    this.catalog = catalog;
+    // Colours: each measured channel its own, in the device's order, cycling through the 8.
+    let n = 0;
+    for (const c of catalog.channels.values()) {
+      const k = `${c.sid}|${c.id}`;
+      if (c.kind !== "SP" && !this.colorIndex.has(k)) this.colorIndex.set(k, n);
+      if (c.kind !== "SP") n++;
     }
-    this.workspace.setItems(this.items(groups, controls), key);
+    const groups = groupChannels(channels, descriptors);
+    // The default screen: the setup file's "screen" (one device), else the automatic one.
+    const defaults = () => (devices.length === 1 && normalize(devices[0].screen)) ||
+      autoLayout(groups, controls, catalog, this.workspace.rows());
+    this.workspace.setCatalog(catalog, key, defaults);
     this.dirty = true;
   }
 
-  // Channels past the 8th, and diagnostics, are drawn in neutral ink rather than a cycled hue.
-  color(key) {
-    const slot = this.colorSlot.get(key);
-    return getComputedStyle(document.documentElement).getPropertyValue(slot ? `--series-${slot}` : "--series-neutral").trim();
+  // A channel's usual colour, the same on every tab: one of the 8 categorical colours, by its
+  // place among the device's channels. Lines drawn together never share one (distinctColors),
+  // and a widget or graph tab can set its own (click its colour square).
+  colorOf(ch, ws) {
+    if (ws && ws.colors && ws.colors[ch.ref]) return ws.colors[ch.ref];
+    const i = this.colorIndex.get(`${ch.sid}|${ch.id}`) ?? 0;
+    return getComputedStyle(document.documentElement).getPropertyValue(`--series-${(i % SLOTS) + 1}`).trim();
   }
 
-  // Every widget this screen can show, in a sensible default order. Each can be shown in
-  // more than one way (the ⚙ in edit mode): a channel as a value tile, a gauge (if it has a
-  // range) or a plot. Colours default to the channel's slot; the layout may override them.
-  items(groups, controls) {
-    const items = new Map();
-    const add = (it) => items.set(it.wid, it);
-    const several = new Set(controls.map((c) => c.sid)).size > 1;
-    const color = (ch) => this.color(`${ch.sid}|${ch.id}`);
-    const pick = (o, i, def) => (o && o.colors && o.colors[i]) || def;
-    const hasRange = (ch) => Number.isFinite(ch.min) && Number.isFinite(ch.max) && ch.max > ch.min;
+  palette() {
+    const cs = getComputedStyle(document.documentElement);
+    return Array.from({ length: SLOTS }, (_, i) => cs.getPropertyValue(`--series-${i + 1}`).trim());
+  }
 
-    for (const c of controls) {
-      const key = `${c.sid}|${c.id}`;
-      add({ wid: `ctl:${key}`, kind: "control", title: `Control: ${c.label}`, home: c.role === "tuning" ? "diag" : "main",
-            sig: ControlPanel.signature(c) + several,
-            views: { control: { fit: true, h: c.kind === "SP" ? 11 : 8, make: (box) => this.panel.make(key, box) } } });
-    }
+  titleOf(entry) {
+    if (entry.title) return entry.title;
+    const cat = this.catalog;
+    if (entry.show === "control") return cat?.controls.get(entry.control)?.label || entry.control;
+    return cat?.channels.get(entry.lines[0])?.label || entry.lines[0];
+  }
 
-    // How one channel can be shown. `group` = the plot it belongs to (or a plot of its own).
-    const views = (ch, target, group, home) => {
-      const v = {
-        tile: { fit: true, h: 9, colors: [color(ch)],
-                make: (box, o) => new Tile(box, { key: `${ch.sid}|${ch.id}`, ch, target }, pick(o, 0, color(ch)), this.store, { compact: home === "diag" }) },
-        plot: { fit: false, h: 24, colors: [group.measured, ...group.extra].map(color),
-                make: (box, o) => new Plot(box, group, [group.measured, ...group.extra].map((x, i) => pick(o, i, color(x))), this.store, this.view) },
-      };
-      if (hasRange(ch)) {
-        v.gauge = { fit: false, h: 20, colors: [color(ch)],
-                    make: (box, o) => new Gauge(box, ch, pick(o, 0, color(ch)), this.store, target) };
-      }
-      return v;
-    };
-    const lineNames = (g) => [g.measured, ...g.extra].map((x) => x.label);
-    // What the automatic layout shows (the rest waits in "Add widget"):
-    //  - Main: every plot. Control: only plots of several lines (the PID terms); a lone
-    //    diagnostic value is a compact tile there, not a plot of its own.
-    //  - A value already drawn in a plot shown by default gets no tile as well, and one shown
-    //    as a gauge gets no tile either.
-    const plotByDefault = (g, home) => g.plot && (home === "main" || g.extra.length > 0);
+  // What makes a widget different: rebuild it when this changes.
+  widgetSig(entry) {
+    const cat = this.catalog;
+    if (entry.show === "control") {
+      const c = cat?.controls.get(entry.control);
+      return JSON.stringify(["control", entry.control, c ? ControlPanel.signature(c) : null, cat?.devices.length]);
+    }
+    const info = (r) => { const c = cat?.channels.get(r); return c ? [c.sid, c.label, c.unit, c.min, c.max, this.colorOf(c)] : null; };
+    return JSON.stringify([entry.show, entry.title, entry.lines.map(info), entry.target ? info(entry.target) : null,
+      entry.lines, entry.target, entry.colors]);
+  }
 
-    for (const [list, home] of [[groups.main, "main"], [groups.diag, "diag"]]) {
-      for (const g of list) {
-        if (!g.tile) continue;
-        for (const [ch, target] of [[g.measured, g.target], ...g.extra.map((x) => [x, null])]) {
-          const key = `${ch.sid}|${ch.id}`;
-          const own = g.plot ? g : { key, sid: ch.sid, measured: ch, target, extra: [] };
-          add({ wid: `tile:${key}`, kind: "tile", title: `Value: ${ch.label}`, home, lineNames: lineNames(own),
-                byDefault: !(g.gauge && ch === g.measured) && !plotByDefault(g, home),
-                sig: JSON.stringify([ch.label, ch.unit, ch.min, ch.max, target && target.id, color(ch)]),
-                views: views(ch, target, own, home) });
-        }
-      }
+  // A widget for one layout entry, put into `box`.
+  makeWidget(entry, box) {
+    const cat = this.catalog;
+    if (entry.show === "control") {
+      const c = cat.controls.get(entry.control);
+      return (c && this.panel.make(`${c.sid}|${c.id}`, box)) || new Placeholder(box, entry.control, "this control isn't available now");
     }
-    for (const [list, home] of [[groups.main, "main"], [groups.diag, "diag"]]) {
-      for (const g of list) {
-        if (!g.plot) continue;
-        const lines = [g.measured, ...g.extra];
-        const v = views(g.measured, g.target, g, home);
-        add({ wid: `plot:${g.key}`, kind: "plot", title: `Plot: ${g.title || g.measured.label}`, home, lineNames: lineNames(g),
-              byDefault: plotByDefault(g, home),
-              sig: JSON.stringify([g.title, lines.map((c) => [c.id, c.label, c.unit, color(c)]), g.target && g.target.id]),
-              views: { plot: { ...v.plot, h: home === "diag" ? 16 : 24 }, tile: v.tile, ...(v.gauge ? { gauge: v.gauge } : {}) } });
-      }
+    const lines = entry.lines.map((r) => cat.channels.get(r)).filter(Boolean);
+    const target = (entry.target && cat.channels.get(entry.target)) || null;
+    if (!lines.length) return new Placeholder(box, entry.title || entry.lines.join(", "), "waiting for this channel (device not connected)");
+    const colors = distinctColors(lines, (c) => this.colorOf(c), this.palette(), entry.colors || {});
+    const color = (c) => colors[lines.indexOf(c)];
+    const first = entry.title ? { ...lines[0], label: entry.title } : lines[0];
+    if (entry.show === "plot") {
+      const group = { key: lines.map((c) => c.ref).join("+"), sid: lines[0].sid, measured: lines[0], extra: lines.slice(1),
+                      target, title: entry.title };
+      return new Plot(box, group, colors, this.store, this.view);
     }
-    for (const g of groups.main.filter((x) => x.gauge)) {
-      const own = { key: g.key, sid: g.sid, measured: g.measured, target: g.target, extra: [] };
-      const v = views(g.measured, g.target, own, "main");
-      add({ wid: `gauge:${g.key}`, kind: "gauge", title: `Gauge: ${g.measured.label}`, home: "main", lineNames: lineNames(own),
-            sig: JSON.stringify([g.measured.label, g.measured.unit, g.measured.min, g.measured.max, color(g.measured)]),
-            views: { gauge: v.gauge, tile: v.tile, plot: v.plot } });
+    if (entry.show === "gauge" && Number.isFinite(first.min) && Number.isFinite(first.max) && first.max > first.min) {
+      return new Gauge(box, first, color(lines[0]), this.store, target);
     }
-    return items;
+    return new Tile(box, { key: lines[0].ref, ch: first, target }, color(lines[0]), this.store,
+                    { compact: lines[0].role === "diag" || lines[0].role === "tuning" });
   }
 
   // ------------------------------------------------------------ render loop
@@ -222,10 +283,8 @@ export class Dashboard {
       v.x1 = v.replay ? v.replay.cursor : live ? Date.now() : v.pausedAt;
       v.x0 = v.x1 - v.windowMs;
     }
-    // What the plots say about themselves: paused, looking at the past, or zoomed.
-    v.badge = v.replay ? "" : v.zoom ? "Zoomed (double-click to zoom out)"
-      : v.paused ? `Paused at ${new Date(v.pausedAt).toLocaleTimeString([], { hour12: false })}: live data still arriving`
-      : "";
+    v.badge = "";
+    this.syncBanner();
     const visible = this.workspace.visible();
     const changed = this.store.version !== this.lastVersion;
     if (live || changed || this.dirty || v.replay?.playing) {
@@ -236,20 +295,37 @@ export class Dashboard {
     if (now - this.lastTiles > 200) {
       this.lastTiles = now;
       for (const w of visible) w.update?.();
+      this.channels.updateValues();
     }
   }
 }
 
-// Which saved layout applies: per device, by how it describes itself. A device with a
-// descriptor is known by name + checksum (new firmware with other channels = a new layout),
-// one with a device config by the config's name + checksum; anything else by its link.
-function layoutKey(sessions, descriptors) {
-  const parts = [];
-  for (const s of sessions) {
-    if (!Object.keys(s.channels).length && !(s.controls || []).length) continue;
-    const d = descriptors.get(s.sid);
-    parts.push(s.config ? `config:${s.config.name}:${s.config.crc}` : d ? `desc:${d.name}:${d.crc}`
-      : s.profile ? `profile:${s.profile}` : `link:${s.sid}`);
+// Which saved screen applies: per device, by how it describes itself. A device config by its
+// name (so editing the file keeps the screen; it must match config.layout_key on the server),
+// a self-describing device by name + checksum (new firmware with other channels = a new
+// screen), anything else by its link.
+function keyPart(s, d) {
+  return s.config ? `config:${s.config.name}` : d ? `desc:${d.name}:${d.crc}`
+    : s.profile ? `profile:${s.profile}` : `link:${s.sid}`;
+}
+
+// The name the channel panel uses for a device, when there are several.
+function deviceLabel(s) {
+  const d = s.desc_state === "ok" && s.descriptor;
+  const name = s.config ? s.config.name : d ? `${d.name} ${d.fw}`.trim() : s.label;
+  return `${name} (${s.sid === "tcp" ? "Wi-Fi" : s.sid.replace(/^serial:/, "")})`;
+}
+
+// Stand-in for a widget whose channel or control isn't there now (device not connected).
+class Placeholder {
+  constructor(box, title, why) {
+    this.el = document.createElement("div");
+    this.el.className = "placeholder";
+    this.el.innerHTML = "<b></b><span></span>";
+    this.el.querySelector("b").textContent = title;
+    this.el.querySelector("span").textContent = why;
+    box.appendChild(this.el);
   }
-  return parts.sort().join(" + ") || null;
+
+  destroy() { this.el.remove(); }
 }

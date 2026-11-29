@@ -59,7 +59,7 @@ class Hub:
     async def start(self):
         if self.tcp_port:
             s = self._session("tcp", "tcp", "Wi-Fi (ESP32)")
-            self.tcp = TcpServer(s, self.tcp_port)
+            self.tcp = TcpServer(s, self.tcp_port, allow=self._tcp_allowed)
             try:
                 await self.tcp.start()
             except OSError as e:
@@ -77,6 +77,33 @@ class Hub:
             link.close()
         if self.tcp:
             await self.tcp.stop()
+
+    # ------------------------------------------------------ one device at a time
+    # The screen shows one device. While one is connected, another link is refused (a USB port
+    # isn't opened; the ESP32 is hung up on), and once a device connects, links left over from
+    # an earlier one are forgotten, so nothing of the old device stays on the page.
+    def connected_other(self, sid: str):
+        return next((s for s in self.sessions.values() if s.sid != sid and s.connected), None)
+
+    def _tcp_allowed(self) -> bool:
+        other = self.connected_other("tcp")
+        if other is None:
+            return True
+        now = time.monotonic()
+        if now - getattr(self, "_tcp_refused_t", 0) > 30:     # say it once in a while, not every retry
+            self._tcp_refused_t = now
+            asyncio.get_running_loop().create_task(self.broadcast({"type": "notice", "text":
+                f"The ESP32 (Wi-Fi) tried to connect, but {other.label} is connected: one device at a time. "
+                "Disconnect it first."}))
+        return False
+
+    async def _forget_leftovers(self):
+        live = [s for s in self.sessions.values() if s.connected]
+        if not live:
+            return
+        for s in list(self.sessions.values()):
+            if s is not live[0] and not s.connected and (s.channels or s.controls()):
+                await self._forget(s.sid)
 
     def _session(self, sid, transport, label) -> Session:
         if sid not in self.sessions:
@@ -131,6 +158,9 @@ class Hub:
 
     async def record_start(self, name: str, layout_key, folder: str | None = None):
         if self.recording:
+            return
+        if not any(ch.isalnum() for ch in name):
+            await self.broadcast({"type": "recording", "active": False, "error": "a recording needs a name"})
             return
         if folder:
             err = self.use_folder(folder)
@@ -231,9 +261,18 @@ class Hub:
         return {"type": "configs", "list": [config.summary(c) for c in self.profiles]}
 
     def config_text(self, file: str):
-        """The file of a known config, for Download (only known configs, nothing else on disk)."""
+        """The file of a known config, for Download (only known configs, nothing else on disk).
+        One file per device: if its screen was arranged on the page, that arrangement goes in
+        as the file's 'screen', so the download is the whole setup, ready to share."""
         cfg = next((c for c in self.profiles if c["file"] == file), None)
-        return cfg["text"] if cfg else None
+        if not cfg:
+            return None
+        saved = self.layouts.load(config.layout_key(cfg["name"]))
+        if not saved:
+            return cfg["text"]
+        data = json.loads(cfg["text"])
+        data["screen"] = {k: v for k, v in saved.items() if k != "active"}
+        return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
     def _remember_choice(self, sid: str, choice: str):
         chosen = dict(self.settings.get("device_configs") or {})
@@ -260,11 +299,16 @@ class Hub:
         self.profiles, self.config_problems = config.load_all(self.config_dir)
         for s in self.sessions.values():
             s.set_configs(self.profiles)
+        screen_key = None
+        if cfg["screen"]:
+            screen_key = config.layout_key(cfg["name"])
+            self.layouts.delete(screen_key)
         s = self.sessions.get(sid)
         if s is not None:
             s.choose_config(cfg["name"])
             self._remember_choice(sid, cfg["name"])
-        return {"ok": True, "file": filename, "name": cfg["name"], "saved": str(self.config_dir / name)}
+        return {"ok": True, "file": filename, "name": cfg["name"], "saved": str(self.config_dir / name),
+                "screen_key": screen_key}
 
     def config_delete(self, name: str) -> dict:
         """Delete an uploaded config. Links that used it fall back to a built-in config of the
@@ -358,6 +402,7 @@ class Hub:
                     await self.broadcast({"type": "samples", "sid": s.sid, "data": data})
                 changed |= s.changed
                 s.changed = False
+            await self._forget_leftovers()
             t = time.monotonic()
             if changed or t - last_summary >= SUMMARY_S:
                 last_summary = t
@@ -429,6 +474,10 @@ class Hub:
         elif kind == "config_upload":
             result = self.config_upload(str(msg.get("sid", "")), str(msg.get("file", "")), str(msg.get("text", "")))
             await self._send(ws, {"type": "config_result", **result})
+            if result.get("screen_key"):
+                # The uploaded file brings its own screen: it replaces the arrangement saved on
+                # this PC, and every open page switches to it.
+                await self.broadcast({"type": "layout", "key": result.pop("screen_key"), "layout": None})
             if result["ok"]:
                 await self.broadcast(self._configs_msg())
                 await self.broadcast(self._sessions_msg())
@@ -492,6 +541,11 @@ class Hub:
         if not port:
             return
         sid = f"serial:{port}"
+        other = self.connected_other(sid)
+        if other is not None:
+            await self._send(ws, {"type": "notice", "text":
+                f"{other.label} is connected. One device at a time: disconnect it first (Links tab)."})
+            return
         s = self._session(sid, "serial", f"USB {port}")
         old = self.serial_links.pop(sid, None)
         if old is not None:
