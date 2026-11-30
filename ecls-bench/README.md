@@ -1,4 +1,4 @@
-# ECLS-Remote v2.0.0
+# ECLS-Remote v2.1.0
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, a terminal, recording and replay, in a web browser. It runs on the lab PC; nothing
@@ -32,12 +32,19 @@ python -m venv .venv
 
 ## 2. Start it
 
-**macOS:** `.venv/bin/python -m ecls_remote`
-**Windows:** `.venv\Scripts\python -m ecls_remote`
+**Easiest:** double-click **`Start ECLS-Remote.command`** (macOS) or **`Start ECLS-Remote.bat`**
+(Windows) in the `ecls-bench` folder. The first time it sets itself up (about a minute, needs
+Python from step 1); after that it starts straight away. ECLS-Remote opens in its own window
+(Chrome or Edge app window; otherwise a browser tab). Leave the small terminal window open
+while you use it. Tip: make a shortcut to the launcher on your desktop or Dock.
 
-A browser tab opens at `http://localhost:8750/`. Leave the terminal open. To stop: the **⏻**
-button (top right) or Ctrl+C in the terminal. The **?** button opens step-by-step help.
-Options: `--port 8751` (if 8750 is taken), `--no-browser`, `--tcp-port 0` (no Wi-Fi listener).
+In the window, Chrome/Edge also offer **Install ECLS-Remote** (address bar or ⋮ menu): it then
+gets its own app icon. The launcher still has to be running for it to show data.
+
+From a terminal instead: **macOS** `.venv/bin/python -m ecls_remote`, **Windows**
+`.venv\Scripts\python -m ecls_remote`. Options: `--tab` (a normal browser tab), `--port 8751`
+(if 8750 is taken), `--no-browser`, `--tcp-port 0` (no Wi-Fi listener). Starting it again while it
+runs just opens the window. To stop: **⏻** (top right) or close the terminal window.
 
 ## 3. Use it with Rui's firmware over USB
 
@@ -67,7 +74,7 @@ Windows, troubleshooting): **[docs/USB_SETUP.md](docs/USB_SETUP.md)**. The short
    itself, so a control shows "not reported" (or "last sent …") until it replies. Every attempt is listed in the **Commands** tab and in `logs/commands-<date>.csv`.
 
    > ⚠️ Her firmware doesn't range-check its inputs, so the limits in
-   > `ecls_remote/configs/rui_ecls.json` are the only guard. Sweep (0.7–20 LPM) comes from her
+   > `ecls_remote/configs/ecls_wearable.json` are the only guard. Sweep (0.7–20 LPM) comes from her
    > `control.h`; **tEGCO2 (20–60 mmHg) and the PID gain limits are placeholders: confirm them
    > with Rui** before relying on them. Those controls say "Limits not yet confirmed".
 
@@ -79,7 +86,7 @@ Windows, troubleshooting): **[docs/USB_SETUP.md](docs/USB_SETUP.md)**. The short
 
 What the screen shows for her firmware (names, units, ranges, which values share a plot, the
 gauge, the controls) comes from a **device config**, a JSON file on the PC. The default is
-`ecls_remote/configs/rui_ecls.json` and is picked automatically when her output is recognised.
+`ecls_remote/configs/ecls_wearable.json` and is picked automatically when her output is recognised.
 To change it: **Links > Device config**, **Download**, edit, **Upload…**. A file with mistakes
 is refused with a list of what to fix. The same works for any other device. Format:
 [docs/CONFIG.md](docs/CONFIG.md).
@@ -95,8 +102,10 @@ is refused with a list of what to fix. The same works for any other device. Form
 - While recording, press **+ Note** and click the moment on any plot, then type. Notes show as
   N1, N2… markers; the **Notes** tab lists them with their times (click one to jump there).
   Control changes appear as blue markers on the plots they concern.
-- Each recording is a folder: `samples.csv` (every value), `samples_wide.csv` (one column per
-  channel, for Excel), `events.csv` (notes, commands, warnings), `session.json`.
+- Each recording is a folder: `samples.csv` (every value of every channel, shown or not),
+  `samples_wide.csv` (one column per channel, for Excel), `events.csv` (notes, every command
+  sent, typed ones too, and its outcome, warnings, errors, connects), `terminal.csv` (every line
+  in and out), `session.json`.
 - Scroll with the mouse wheel over a plot to look back in time while it keeps recording;
   **Back to live** returns.
 - **Recordings** tab (drawer) > **Replay** shows it again on the same screen, with play, speed
@@ -154,7 +163,7 @@ Rui's main loop, `tests/test_rui_link.py`), but has **not run on the board yet**
    is closed, hotspot off/on, Nucleo reset.
 3. **On Windows**, allow ECLS-Remote through the firewall the first time (private networks),
    or the ESP32 can't connect to port 3333.
-4. **Confirm the control limits with Rui** (tEGCO2, PID gains) in `ecls_remote/configs/rui_ecls.json`.
+4. **Confirm the control limits with Rui** (tEGCO2, PID gains) in `ecls_remote/configs/ecls_wearable.json`.
 5. **Check the data rate** you actually need. The link carries ~10–20 lines/s comfortably at
    115200 baud with blocking UART sends; faster needs interrupt/DMA sending (and possibly a
    binary mode).
@@ -184,6 +193,16 @@ Optional after that:
 
 ## Version history
 
+- **2.1.0** (2026-11-30): changes from the v2 review (docs/REVIEW_V2.md).
+  - Double-click launchers (`Start ECLS-Remote.command` / `.bat`), own app window, installable app.
+  - ⚙ settings any time: add a line, Line/Target buttons, fixed range for plots/tiles/gauges;
+    eye in plot legends to hide a line; graph tabs redraw without hidden lines.
+  - Edit layout: hover shows the suggested space; controls can be on several tabs; remove asks;
+    rename tabs in place; no browser popups anywhere.
+  - Port dropdown; Disconnect works on the first click; control icons in lists.
+  - Zoom stops at 5 s and is gentler; smoother theme crossfade.
+  - Recordings add `terminal.csv` (every line) and log every command sent.
+  - Default setup renamed "ECLS wearable"; universal device protocol v2 drafted (docs/PROTOCOL.md).
 - **2.0.0** (2026-11-29): display redesign and USB tested on the real board.
   - Channel panel (sections, search, live values); double-click a widget to change its style;
     add widgets by clicking empty space (snapped suggested space + "Add here" popup) or dragging

@@ -29,7 +29,7 @@ class Store(unittest.TestCase):
         self.assertIsNone(self.store.load("desc:ECLS bench:FFFF"))      # other firmware: its own layout
 
     def test_odd_keys_are_safe_file_names(self):
-        key = "link:serial:/dev/cu.usbmodem1103 + profile:Rui ECLS firmware"
+        key = "link:serial:/dev/cu.usbmodem1103 + profile:ECLS wearable"
         self.assertIsNone(self.store.save(key, LAYOUT))
         self.assertEqual(self.store.load(key), LAYOUT)
         self.assertEqual(len(list(self.store.dir.glob("*.json"))), 1)

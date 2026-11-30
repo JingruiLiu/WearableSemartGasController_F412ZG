@@ -18,7 +18,9 @@ import { Workspace } from "./workspace.js";
 const RENDER_FPS = 20;
 const SLOTS = 8;            // categorical colours --series-1..8
 const WINDOWS_S = [5, 10, 30, 60, 300, 600, 1800, 3600];   // the Window choices; zooming live steps through them
-const MIN_SPAN_MS = 500, MAX_SPAN_MS = 6 * 3600_000;
+// Zoom limits. The device sends a value every ~0.5-1 s: zoomed in past ~5 s a plot would show
+// one or two points or none, so it stops there.
+const MIN_SPAN_MS = 5000, MAX_SPAN_MS = 6 * 3600_000;
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour12: false });
 
 export class Dashboard {
@@ -60,13 +62,27 @@ export class Dashboard {
         self.dirty = true;
       },
       t0: (sid) => self.startedAt.get(sid),
-      zoomTo(a, b) { this.zoom = [Math.min(a, b), Math.max(a, b)]; if (!this.replay) self.setPaused(true); self.syncToolbar(); },
+      zoomTo(a, b) {
+        let lo = Math.min(a, b), hi = Math.max(a, b);
+        if (hi - lo < MIN_SPAN_MS) { const c = (lo + hi) / 2; lo = c - MIN_SPAN_MS / 2; hi = c + MIN_SPAN_MS / 2; }
+        const end = this.replay ? this.replay.end : Date.now();
+        if (hi > end) { lo -= hi - end; hi = end; }
+        this.zoom = [lo, hi];
+        if (!this.replay) self.setPaused(true);
+        self.syncToolbar();
+      },
       // Zoom in (factor < 1) or out (> 1), around time `at` (default: the middle). Live and not
       // zoomed, it steps the Window and stays live; otherwise it zooms the paused view.
       zoomBy(factor, at) {
         if (!this.zoom && !this.paused && !this.replay) {
+          // Live: step the Window once the zooming adds up to a full step (a wheel or pinch
+          // sends many small ones; each must not jump a whole step).
+          this.zoomAcc = (this.zoomAcc || 1) * factor;
+          if (this.zoomAcc < 1.45 && this.zoomAcc > 1 / 1.45) return;
+          const out = this.zoomAcc > 1;
+          this.zoomAcc = 1;
           const s = this.windowMs / 1000;
-          const next = factor > 1 ? WINDOWS_S.find((w) => w > s) : [...WINDOWS_S].reverse().find((w) => w < s);
+          const next = out ? WINDOWS_S.find((w) => w > s) : [...WINDOWS_S].reverse().find((w) => w < s);
           if (next) self.setWindow(next);
           return;
         }
@@ -86,7 +102,7 @@ export class Dashboard {
       sig: (entry) => this.widgetSig(entry),
       title: (entry) => this.titleOf(entry),
       colorOf: (ch, ws) => this.colorOf(ch, ws),
-    }, { channels: this.channels, toast: els.toast, store: () => this.store, view: this.view });
+    }, { channels: this.channels, toast: els.toast, confirm: els.confirm, store: () => this.store, view: this.view });
     this.dirty = true;
     this.lastVersion = -1;
     this.lastFrame = 0;
@@ -106,8 +122,8 @@ export class Dashboard {
       this.syncToolbar();
     });
     e.pause.addEventListener("click", () => this.setPaused(!this.view.paused));
-    e.zoomIn.addEventListener("click", () => this.view.zoomBy(0.5));
-    e.zoomOut.addEventListener("click", () => this.view.zoomBy(2));
+    e.zoomIn.addEventListener("click", () => this.view.zoomBy(1 / 1.5));
+    e.zoomOut.addEventListener("click", () => this.view.zoomBy(1.5));
     e.bannerZoom.addEventListener("click", () => this.view.resetZoom());
     e.bannerLive.addEventListener("click", () => this.setPaused(false));
   }
@@ -241,7 +257,7 @@ export class Dashboard {
     }
     const info = (r) => { const c = cat?.channels.get(r); return c ? [c.sid, c.label, c.unit, c.min, c.max, this.colorOf(c)] : null; };
     return JSON.stringify([entry.show, entry.title, entry.lines.map(info), entry.target ? info(entry.target) : null,
-      entry.lines, entry.target, entry.colors]);
+      entry.lines, entry.target, entry.colors, entry.range]);
   }
 
   // A widget for one layout entry, put into `box`.
@@ -256,10 +272,12 @@ export class Dashboard {
     if (!lines.length) return new Placeholder(box, entry.title || entry.lines.join(", "), "waiting for this channel (device not connected)");
     const colors = distinctColors(lines, (c) => this.colorOf(c), this.palette(), entry.colors || {});
     const color = (c) => colors[lines.indexOf(c)];
-    const first = entry.title ? { ...lines[0], label: entry.title } : lines[0];
+    // A widget can set its own title and range (⚙) without touching the device's setup.
+    const first = { ...lines[0], ...(entry.title ? { label: entry.title } : {}),
+                    ...(entry.range ? { min: entry.range[0], max: entry.range[1] } : {}) };
     if (entry.show === "plot") {
       const group = { key: lines.map((c) => c.ref).join("+"), sid: lines[0].sid, measured: lines[0], extra: lines.slice(1),
-                      target, title: entry.title };
+                      target, title: entry.title, yRange: entry.range || null };
       return new Plot(box, group, colors, this.store, this.view);
     }
     if (entry.show === "gauge" && Number.isFinite(first.min) && Number.isFinite(first.max) && first.max > first.min) {

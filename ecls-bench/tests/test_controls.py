@@ -122,7 +122,7 @@ class Flows(unittest.TestCase):
         s.attach(conn)
         self.assertEqual(s.controls(), [])
         s.on_line("[Plot][Current Flow: 1.234] [Flow Setpoint: 1.500] ")   # recognised by its output
-        self.assertEqual(s.profile["name"], "Rui ECLS firmware")
+        self.assertEqual(s.profile["name"], "ECLS wearable")
         r = s.apply_control("TEGCO2", 42)                                  # her target is unknown...
         self.assertEqual((r["ok"], r.get("confirm"), r.get("from")), (False, True, None))   # ...so ask
         self.assertEqual(s.apply_control("TEGCO2", 42, confirmed=True)["text"], "[SetEGCO2]42")

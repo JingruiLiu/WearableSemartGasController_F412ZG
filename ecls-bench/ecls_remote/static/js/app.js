@@ -30,16 +30,38 @@ function sendRequest(msg) {
   return reqId;
 }
 
-// The big-change question. Resolves true only if "Change it" was pressed.
+// The page's own question box (never the browser's popups). Resolves true only if the OK
+// button was pressed.
 function confirmDialog(title, detail, okLabel = "Change it") {
   const dlg = $("confirm-dialog");
   $("confirm-title").textContent = title;
   $("confirm-detail").textContent = detail;
   $("confirm-ok").textContent = okLabel;
+  $("confirm-input").hidden = true;
   dlg.returnValue = "cancel";
   dlg.showModal();
   $("confirm-ok").focus();
   return new Promise((resolve) => dlg.addEventListener("close", () => resolve(dlg.returnValue === "ok"), { once: true }));
+}
+
+// The same box with a text field. Resolves the text, or null if cancelled or left empty.
+function promptDialog(title, detail, value = "", okLabel = "OK") {
+  const dlg = $("confirm-dialog"), input = $("confirm-input");
+  $("confirm-title").textContent = title;
+  $("confirm-detail").textContent = detail;
+  $("confirm-ok").textContent = okLabel;
+  input.hidden = false;
+  input.value = value;
+  dlg.returnValue = "cancel";
+  dlg.showModal();
+  input.focus();
+  input.select();
+  const enter = (e) => { if (e.key === "Enter") { e.preventDefault(); dlg.close("ok"); } };
+  input.addEventListener("keydown", enter);
+  return new Promise((resolve) => dlg.addEventListener("close", () => {
+    input.removeEventListener("keydown", enter);
+    resolve(dlg.returnValue === "ok" && input.value.trim() ? input.value.trim() : null);
+  }, { once: true }));
 }
 
 // Short messages at the bottom of the screen (what an action just did).
@@ -54,7 +76,7 @@ function toast(text) {
 
 const panel = new ControlPanel(sendRequest, confirmDialog);
 const dashboard = new Dashboard({
-  window: $("window"), pause: $("pause"), zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), toast,
+  window: $("window"), pause: $("pause"), zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), toast, confirm: confirmDialog,
   banner: $("view-banner"), bannerText: $("vb-text"), bannerZoom: $("vb-zoom"), bannerLive: $("vb-live"),
   layout: { grid: $("grid"), gridWrap: $("grid-wrap"), graph: $("graph-view"), tabs: $("ws-tabs"), edit: $("layout-edit"),
             reset: $("layout-reset"), undo: $("layout-undo"), redo: $("layout-redo"), empty: $("empty") },
@@ -89,6 +111,7 @@ const recording = new RecordingUI({
   scrub: $("replay-scrub"), time: $("replay-time"), exit: $("replay-exit"),
 }, {
   send: (msg) => link.send(msg),
+  ask: promptDialog,
   layoutKey: () => dashboard.workspace.key,
   view: dashboard.view,
   setNotes: (notes) => { dashboard.view.notes = notes; dashboard.view.redraw(); },
@@ -200,6 +223,7 @@ link.on("hello", (msg) => {
   liveStore.clear();
   cmdlog.clear();
   tcp = msg.tcp;
+  link.send({ type: "list_ports" });           // fill the port picker
   $("server-info").textContent = `ECLS-Remote ${msg.version}`;
   $("version").textContent = `v${msg.version}`;
   $("tcp-info").textContent = tcp.port ? `device link: TCP port ${tcp.port}, PC_HOST = ${tcp.ip}` : "device link: TCP off";
@@ -210,6 +234,12 @@ link.on("samples", (msg) => liveStore.add(msg.sid, msg.data));
 link.on("forgotten", (msg) => liveStore.forget(msg.sid));
 link.on("notice", (msg) => toast(msg.text));
 
+async function forgetLink(sid, label) {
+  const ok = await confirmDialog(`Forget ${label}?`,
+    "Its widgets and live data leave the screen (recordings keep it). It comes back when it connects again.", "Forget");
+  if (ok) link.send({ type: "forget", sid });
+}
+
 // Short tag for terminal lines: "WiFi", or the last part of the serial port name.
 function shortName(sid) {
   return sid === "tcp" ? "WiFi" : sid.replace(/^serial:/, "").split(/[\\/]/).pop().replace(/^(cu|tty)\./, "");
@@ -218,8 +248,7 @@ function shortName(sid) {
 link.on("sessions", (msg) => {
   sessions = msg.list;
   if (mode === "live") showLiveSessions();
-  renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }),
-              (sid) => link.send({ type: "forget", sid }));
+  renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }), forgetLink);
   configs.setSessions(sessions);
   const live = sessions.filter((s) => s.connected);
   renderDevices();
@@ -284,9 +313,22 @@ function summaryText(s) {
 
 // The port box is a text input with suggestions: pick a detected port, or type any path
 // (e.g. the simulator's /dev/ttys003, or socket://host:port).
+// Port picker: the ports found on this PC (the ST-LINK one first), then "Other port…" for a path
+// that isn't listed (the simulator's /dev/ttys…, a com0com COM port, socket://host:port).
+const OTHER = "__other__";
 link.on("ports", (msg) => {
-  $("serial-ports").replaceChildren(...msg.list.map((p) => new Option(p.description, p.device)));
-  $("serial-port").placeholder = msg.list.length ? "Pick or type a port" : "No ports found; type a path";
+  const sel = $("serial-port"), keep = sel.value;
+  const list = [...msg.list].sort((a, b) => Number(/st-?link|stm/i.test(b.description)) - Number(/st-?link|stm/i.test(a.description)));
+  const opts = list.map((p) => new Option(p.description && p.description !== p.device ? `${p.device}  ·  ${p.description}` : p.device, p.device));
+  if (!opts.length) opts.push(new Option("No ports found (plug in the board, then ↻)", ""));
+  opts.push(new Option("Other port… (type a path)", OTHER));
+  sel.replaceChildren(...opts);
+  if ([...sel.options].some((o) => o.value === keep)) sel.value = keep;
+  $("serial-other").hidden = sel.value !== OTHER;
+});
+$("serial-port").addEventListener("change", () => {
+  $("serial-other").hidden = $("serial-port").value !== OTHER;
+  if (!$("serial-other").hidden) $("serial-other").focus();
 });
 
 // Replace a <select>'s options, keeping the current choice if it still exists.
@@ -317,6 +359,7 @@ function applyDrawer() {
   saveDrawer(drawerState);
 }
 document.querySelectorAll(".drawer .tab").forEach((t) => t.addEventListener("click", () => {
+  if (t.dataset.tab === "links") link.send({ type: "list_ports" });   // a board plugged in since
   drawerState.tab = t.dataset.tab;
   drawerState.open = true;
   applyDrawer();
@@ -328,7 +371,8 @@ applyDrawer();
 $("serial-refresh").addEventListener("click", () => link.send({ type: "list_ports" }));
 $("serial-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const port = $("serial-port").value.trim();
+  const pick = $("serial-port").value;
+  const port = (pick === OTHER ? $("serial-other").value : pick).trim();
   if (port) link.send({ type: "serial_open", port, baud: Number($("serial-baud").value) });
 });
 

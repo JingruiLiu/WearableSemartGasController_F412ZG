@@ -212,8 +212,11 @@ class Hub:
         if fresh_data:
             r.add_samples(s.sid, fresh_data)
         for it in items:
+            r.add_line(s.sid, it)                                  # everything, in terminal.csv
             if it["dir"] == "sys" or it["level"] in ("warn", "err"):
                 r.add_event(s.sid, it["level"] or "info", it["text"], it["t"])
+            elif it["dir"] == "tx" and it.get("kind") != "hb":     # every command sent, typed ones too
+                r.add_event(s.sid, "sent", it["text"], it["t"])
         last = self.rec_states.setdefault(s.sid, {})
         for cid, v in s.states.items():
             if last.get(cid) != v:

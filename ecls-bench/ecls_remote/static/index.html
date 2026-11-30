@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ECLS-Remote</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <meta name="theme-color" content="#1f6feb">
   <script>
     // Apply the saved theme before the page paints, so there is no light/dark flash.
     try { const t = localStorage.getItem("ecls-remote.theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
@@ -223,13 +227,13 @@
       <form class="serial-form" id="serial-form">
         <h3>USB serial</h3>
         <div class="row">
-          <input id="serial-port" list="serial-ports" autocomplete="off" spellcheck="false"
-                 placeholder="Pick or type a port" aria-label="Serial port">
-          <datalist id="serial-ports"></datalist>
+          <select id="serial-port" aria-label="Serial port"><option value="">Looking for ports…</option></select>
           <button type="button" class="icon-btn" id="serial-refresh" title="Rescan ports" aria-label="Rescan ports">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6"/></svg>
           </button>
         </div>
+        <input id="serial-other" autocomplete="off" spellcheck="false" hidden
+               placeholder="Port path, e.g. /dev/ttys012 or COM11" aria-label="Other port path">
         <div class="row">
           <select id="serial-baud" aria-label="Baud rate">
             <option>9600</option><option>57600</option><option selected>115200</option>
@@ -294,7 +298,7 @@
         <li><b>A device config</b> (no firmware change; docs/CONFIG.md): a JSON file on this PC that
           says what a descriptor would: names, units, ranges, which values share a plot, gauges, and
           the device's own commands as controls. In <b>Links &gt; Device config</b>, press
-          <b>Download</b> to get the current one (Rui's firmware is the default), edit it, and
+          <b>Download</b> to get the current one (the ECLS wearable setup is the default), edit it, and
           <b>Upload…</b> it (<b>Delete</b> removes an uploaded one again). A file with mistakes is
           refused with a list of what to fix. Put the real
           limits in it: if the firmware doesn't check values itself, these are the only guard.</li>
@@ -324,8 +328,8 @@
           read exact values; zoomed in, the dots are the actual samples.</li>
         <li><b>Colour:</b> click the colour square on a plot, tile or gauge (or a graph chip) to pick
           another.</li>
-        <li><b>Hide a line for now:</b> click its name in the plot's legend (or the eye on a graph
-          tab's chip). Click again to bring it back.</li>
+        <li><b>Hide a line for now:</b> press the eye next to its name (in a plot's legend, or on a
+          graph tab's chip). Press it again to bring the line back.</li>
         <li>Amber dashed lines are notes (N1, N2…), blue ones are control changes.</li>
       </ul>
 
@@ -334,11 +338,16 @@
         <li><b>Channels</b> (left of the tabs) opens the list of everything the device sends, by
           section, with live values and a search box. Close it with ×.</li>
         <li><b>Double-click</b> any widget to change its style: plot → value tile → gauge.</li>
-        <li><b>Edit layout</b>: click empty space and the channel list opens; press + next to a
-          channel and its widget goes where you clicked. Or drag a channel onto empty space (new
-          widget) or onto a plot (another line with the same unit). Drag widgets to move them,
-          their edges to resize, × to remove, ⚙ for style, lines, target, colours and title.
-          <b>Undo</b> or Ctrl+Z steps back. <b>Done</b> saves it for this device.</li>
+        <li><b>⚙ Settings</b> (top right of a widget when you point at it), any time: style, title,
+          lines (Line or dashed Target, remove, <b>+ Add a line</b>), the y axis or range (Automatic
+          or Fixed min/max), colours, and Remove widget (asks first).</li>
+        <li><b>Edit layout</b> is for arranging: move widgets, resize them from any edge, × to
+          remove, and add new ones: point at empty space and a suggested space appears (lined up
+          with the others); click it and pick a channel or control. Or drag a channel from the
+          Channels list onto empty space, or onto a plot (another line, same unit). <b>Undo</b> or
+          Ctrl+Z steps back. <b>Done</b> saves it for this device. A control can be on several tabs.</li>
+        <li><b>Tabs:</b> + Tab (while editing) and + Graph; double-click a tab's name to rename it
+          right there.</li>
         <li><b>+ Graph</b> adds a graph tab: one big plot with any channels, each unit on its own
           axis. Add lines with + in the channel list (no need for Edit layout), hide one with its
           eye, × to take it off. Double-click the tab to rename it.</li>
@@ -358,7 +367,9 @@
           <b>Notes</b> tab lists them with their times; click one to jump there.</li>
         <li>Each recording is a folder: <code>samples.csv</code> (every value),
           <code>samples_wide.csv</code> (one column per channel, for Excel), <code>events.csv</code>
-          (notes, commands, warnings), <code>session.json</code>.</li>
+          (notes, every command sent and its outcome, warnings and errors, connects),
+          <code>terminal.csv</code> (every line in and out, as in the Terminal) and
+          <code>session.json</code>.</li>
         <li><b>Recordings</b> tab > <b>Replay</b> shows a recording on the same screen, with play,
           speed and a time slider. Controls are off during replay.</li>
       </ol>
@@ -389,6 +400,7 @@
     <form method="dialog">
       <h2 id="confirm-title"></h2>
       <p id="confirm-detail"></p>
+      <input id="confirm-input" autocomplete="off" maxlength="60" hidden aria-label="Name">
       <div class="confirm-buttons">
         <button value="cancel" class="btn ghost">Cancel</button>
         <button value="ok" class="btn" id="confirm-ok">Change it</button>

@@ -21,7 +21,7 @@ panel.setSessions([{ sid: "tcp", controls: [sp, mode] }]);
 const box = new El("div");
 panel.make("tcp|TSWEEP", box);
 panel.make("tcp|B1", box);
-const inputs = () => [...panel.widgets.values()].flatMap((w) => w.inputs);
+const inputs = () => [...panel.widgets.values()].flatMap((set) => [...set]).flatMap((w) => w.inputs);
 
 panel.setArmed(true);
 if (!inputs().every((i) => !i.disabled)) throw new Error("live + armed: controls should be enabled");

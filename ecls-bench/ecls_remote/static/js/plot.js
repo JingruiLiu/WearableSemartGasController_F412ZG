@@ -94,12 +94,15 @@ function drawMarks(u, marks, origin) {
   ctx.restore();
 }
 
+const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+
 function pad(n, w = 2) { return String(n).padStart(w, "0"); }
 
 function clockText(sec, withMs) {
   const d = new Date(sec * 1000);
   const hms = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  return withMs ? `${hms}.${pad(d.getMilliseconds(), 3)}` : hms;
+  return withMs ? `${hms}.${Math.floor(d.getMilliseconds() / 100)}` : hms;      // tenths: enough for a tick
 }
 
 // Tick labels for the shared x axis. In "since connect" mode x is seconds since connect;
@@ -172,7 +175,8 @@ export class Plot {
     }
     const axis = { stroke: ink, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 },
                    font: `11px ${css("--font")}` };
-    const yRange = (u, min, max) => (min === max ? [min - 1, max + 1] : uPlot.rangeNum(min, max, 0.1, true));
+    const autoRange = (u, min, max) => (min === max ? [min - 1, max + 1] : uPlot.rangeNum(min, max, 0.1, true));
+    const yRange = g.yRange ? () => [...g.yRange] : autoRange;          // fixed in the widget's settings
     const scales = {
       x: { time: clock, range: () => [(this.windowStart() - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
       y: { range: yRange },
@@ -195,14 +199,14 @@ export class Plot {
       series,
       scales,
       axes,
-      // One series: the title names it, no legend. Several: the legend sits in the title row,
-      // where it can never cover the data (targets are often drawn near the top). Clicking a
-      // name in it hides that line until it's clicked again (graph tabs have their own chips).
-      legend: { show: !g.noLegend && series.length > 2, live: true, mount: (self, el) => this.el.querySelector(".plot-head").appendChild(el) },
+      // uPlot's own legend is off: ours (below) sits in the title row, where it never covers
+      // the data, and has an eye per line to hide it for now.
+      legend: { show: false },
       // The hover dot sits on the nearest real sample of each line (not between samples).
       cursor: { drag: { x: true, y: false }, points: { size: 7 } },
       hooks: {
         draw: [(u) => drawMarks(u, this.marks(), this.origin())],
+        setCursor: [() => this.updateLegend()],
         // Drag across a plot to zoom all plots to that time span (this pauses the live view).
         setSelect: [(u) => {
           if (u.select.width > 4) {
@@ -216,6 +220,7 @@ export class Plot {
     this.u = new uPlot(opts, series.map(() => []), this.body);
     for (const i of this.hidden || []) this.u.setSeries(i + 1, { show: false });
     this.syncAxes();
+    this.buildLegend(series.length > 2 && !g.noLegend);
     // Wheel / trackpad: move back and forward in time (zoomed: the zoomed span moves). With
     // Ctrl/⌘ held, or a trackpad pinch (which arrives as Ctrl+wheel): zoom around the pointer.
     this.u.over.addEventListener("wheel", (e) => {
@@ -223,7 +228,8 @@ export class Plot {
         e.preventDefault();
         if (!e.deltaY) return;
         const at = this.u.posToVal(e.offsetX, "x") * 1000 + this.origin();
-        view.zoomBy?.(e.deltaY > 0 ? 1.25 : 0.8, at);
+        // Gentle: proportional to how far the wheel or pinch moved, at most 10% per event.
+        view.zoomBy?.(Math.min(1.1, Math.max(1 / 1.1, Math.exp(e.deltaY * 0.004))), at);
         return;
       }
       const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
@@ -326,6 +332,61 @@ export class Plot {
     this.badge.textContent = this.view.badge || "";
     this.badge.hidden = !this.view.badge;
     this.u.setData(data);
+    if (this.u.cursor.idx === null || this.u.cursor.idx === undefined) this.updateLegend();
+  }
+
+  // The legend: one entry per line (and the target): colour, name, value (where the pointer
+  // is, else the latest), and an eye that hides the line until pressed again (not saved).
+  buildLegend(show) {
+    this.legend?.remove();
+    this.legend = null;
+    if (!show) return;
+    const g = this.group;
+    const items = [...this.lines.map((ch, i) => ({ ch, color: this.colors[i] })), ...(g.target ? [{ ch: g.target, target: true }] : [])];
+    const box = document.createElement("span");
+    box.className = "plot-legend";
+    this.legendVals = [];
+    items.forEach((it, i) => {
+      const item = document.createElement("span");
+      item.className = `pl-item${this.hidden?.has(i) ? " off" : ""}`;
+      const sw = document.createElement("i");
+      sw.className = it.target ? "pl-target" : "swatch pl-sw";
+      if (!it.target) { sw.style.background = it.color; sw.title = "Change colour"; }
+      const name = document.createElement("span");
+      name.textContent = it.ch.label;
+      const val = document.createElement("b");
+      this.legendVals.push({ el: val, ch: it.ch, si: i + 1 });
+      const eye = document.createElement("button");
+      eye.type = "button";
+      eye.className = "pl-eye";
+      const paint = () => {
+        const off = this.hidden?.has(i);
+        eye.innerHTML = off ? EYE_OFF : EYE;
+        eye.title = off ? `Show ${it.ch.label} again` : `Hide ${it.ch.label} for now`;
+        eye.setAttribute("aria-label", eye.title);
+        eye.setAttribute("aria-pressed", String(!!off));
+        item.classList.toggle("off", !!off);
+      };
+      eye.addEventListener("click", (e) => { e.stopPropagation(); this.setHidden(i, !this.hidden?.has(i)); paint(); });
+      eye.addEventListener("dblclick", (e) => e.stopPropagation());     // not a style change
+      paint();
+      item.append(sw, name, val, eye);
+      box.append(item);
+    });
+    this.el.querySelector(".plot-head").append(box);
+    this.legend = box;
+    this.updateLegend();
+  }
+
+  updateLegend() {
+    if (!this.legend || !this.u) return;
+    const idx = this.u.cursor.idx;
+    for (const { el, ch, si } of this.legendVals) {
+      let text;
+      if (idx !== null && idx !== undefined) text = nearestValue(this.u, this.u.data[si]?.[idx], si, idx);
+      else { const last = this.store.latest(ch.sid, ch.id); text = last ? fmtValue(last.v) : "–"; }
+      if (el.textContent !== text) el.textContent = text;
+    }
   }
 
   // Hide or show line i (0 = the first line) without rebuilding; kept across rebuilds.

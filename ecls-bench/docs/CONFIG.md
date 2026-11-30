@@ -11,7 +11,7 @@ says what a [descriptor](DESCRIPTOR.md) would say, **without changing the firmwa
 | Needs | framed link (Phase 5) | any link, plain printf is fine |
 | Controls send | `SET,<id>,<value>` | the device's own command text (`[SetEGCO2]42`) |
 
-The default is **`ecls_remote/configs/rui_ecls.json`**, for Rui's ECLS firmware.
+The default is **`ecls_remote/configs/ecls_wearable.json`**, for Rui's ECLS firmware.
 
 ## Using one
 
@@ -42,7 +42,7 @@ same as new firmware with a different descriptor would.
 ```json
 {
   "ecls_remote_config": 1,
-  "name": "Rui ECLS firmware",
+  "name": "ECLS wearable",
   "about": ["Free text, ignored. Say where the limits come from."],
   "match": "\\[Plot\\]\\[Current Flow:",
   "channels": [ ... ],

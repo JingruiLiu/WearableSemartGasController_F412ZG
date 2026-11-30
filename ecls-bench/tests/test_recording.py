@@ -95,6 +95,16 @@ class Recording(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(e["type"] == "command" and "SET,TSWEEP,3" in e["text"] and "confirmed" in e["text"]
                             for e in events))
 
+        # Every command sent is an event (not the heartbeat pings), and every line is in terminal.csv.
+        sent = [e["text"] for e in events if e["type"] == "sent"]
+        self.assertTrue(any("SET,TSWEEP,3" in t for t in sent), sent)
+        self.assertFalse(any("PING" in t for t in sent))
+        with (folder / "terminal.csv").open() as f:
+            lines = list(csv.DictReader(f))
+        self.assertEqual(set(lines[0]), {"time", "t_ms", "t_s", "link", "direction", "kind", "level", "text"})
+        self.assertIn("rx", {r["direction"] for r in lines})
+        self.assertTrue(any(r["direction"] == "tx" and "SET,TSWEEP,3" in r["text"] for r in lines))
+
         with (folder / "samples_wide.csv").open() as f:
             header = next(csv.reader(f))
         self.assertEqual(header[:2], ["time", "t_s"])

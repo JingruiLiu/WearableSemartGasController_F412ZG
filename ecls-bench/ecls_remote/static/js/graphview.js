@@ -68,18 +68,26 @@ export class GraphView {
     this.catalog = catalog;
     const lines = ws.lines.map((r) => catalog.channels.get(r)).filter(Boolean);
     const colors = distinctColors(lines, (c) => this.hooks.colorOf(c), this.hooks.palette(), ws.colors || {});
-    const sig = JSON.stringify([ws.id, lines.map((c) => [c.ref, c.label, c.unit]), colors, this.hooks.view.axis]);
+    // Hidden lines aren't drawn at all: the plot is built from the visible ones, so a hidden
+    // line's axis goes and the others share the space.
+    const hidden = this.hidden();
+    const shown = lines.filter((c) => !hidden.has(c.ref));
+    const shownColors = shown.map((c) => colors[lines.indexOf(c)]);
+    const sig = JSON.stringify([ws.id, shown.map((c) => [c.ref, c.label, c.unit]), shownColors, this.hooks.view.axis]);
     if (sig !== this.sig) {
       this.sig = sig;
       this.plot?.destroy();
       this.plot = null;
       this.box.replaceChildren();
-      if (lines.length) {
-        const group = { key: `graph:${ws.id}`, sid: lines[0].sid, measured: lines[0], extra: lines.slice(1),
+      if (shown.length) {
+        const group = { key: `graph:${ws.id}`, sid: shown[0].sid, measured: shown[0], extra: shown.slice(1),
                         target: null, title: ws.name, multiAxis: true, noLegend: true };
-        this.plot = new Plot(this.box, group, colors, this.hooks.store(), this.hooks.view);
-        const hidden = this.hidden();
-        lines.forEach((c, i) => { if (hidden.has(c.ref)) this.plot.setHidden(i, true); });
+        this.plot = new Plot(this.box, group, shownColors, this.hooks.store(), this.hooks.view);
+      } else if (lines.length) {
+        const note = document.createElement("div");
+        note.className = "graph-all-hidden";
+        note.textContent = "Every line is hidden. Press an eye above to show one again.";
+        this.box.append(note);
       }
     }
     this.empty.hidden = lines.length > 0;
@@ -89,8 +97,9 @@ export class GraphView {
   }
 
   renderChips(lines, colors) {
-    const units = [...new Set(lines.map((c) => c.unit || ""))];
     const hidden = this.hidden();
+    // Axes belong to the visible lines (a hidden line's axis is gone).
+    const units = [...new Set(lines.filter((c) => !hidden.has(c.ref)).map((c) => c.unit || ""))];
     const frag = document.createDocumentFragment();
     // Lines whose channel isn't known now (device not connected): listed, greyed out.
     for (const ref of this.ws.lines) {
@@ -110,7 +119,8 @@ export class GraphView {
         v.dataset.ref = ref;
         chip.append(v);
         const ai = units.indexOf(c.unit || "");
-        if (units.length > 1) chip.append(el("span", "gc-axis", `${c.unit || "no unit"} · ${ai === 0 ? "left" : "right"}`));
+        if (hidden.has(ref)) chip.append(el("span", "gc-axis", `${c.unit || "no unit"} · hidden`));
+        else if (units.length > 1) chip.append(el("span", "gc-axis", `${c.unit || "no unit"} · ${ai === 0 ? "left" : "right"}`));
         else if (c.unit) chip.append(el("span", "gc-axis", c.unit));
         const eye = el("button", "gc-eye");
         eye.type = "button";
@@ -138,9 +148,7 @@ export class GraphView {
   toggle(ref) {
     const hidden = this.hidden();
     if (hidden.has(ref)) hidden.delete(ref); else hidden.add(ref);
-    const i = this.ws.lines.map((r) => this.catalog.channels.get(r)).filter(Boolean).findIndex((c) => c.ref === ref);
-    if (i >= 0) this.plot?.setHidden(i, hidden.has(ref));
-    this.show(this.ws, this.catalog);             // same lines: the plot stays, the chips redraw
+    this.show(this.ws, this.catalog);             // rebuilt from the visible lines
   }
 
   // Live values in the chips (the render loop calls this a few times a second).

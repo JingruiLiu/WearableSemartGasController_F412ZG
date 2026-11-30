@@ -1,8 +1,8 @@
 {
   "ecls_remote_config": 1,
-  "name": "Rui ECLS firmware",
+  "name": "ECLS wearable",
   "about": [
-    "Default setup for Rui's ECLS firmware (firmware/lab_reference), which has no descriptor.",
+    "Default setup for the ECLS wearable controller firmware (firmware/lab_reference, written by Rui), which has no descriptor.",
     "It is used automatically for a device whose output matches 'match'. Format: docs/CONFIG.md.",
     "Channel ids are the labels her printf lines use, as ids: '[Plot][Current Flow: 1.2]' -> current_flow.",
     "LIMITS: her setters don't check their inputs, so the control limits here are the only guard.",

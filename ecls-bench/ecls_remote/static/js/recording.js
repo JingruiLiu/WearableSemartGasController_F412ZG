@@ -47,8 +47,8 @@ export class RecordingUI {
       if (this.listing) els.recFolder.value = this.listing.path;
       els.fb.hidden = true;
     });
-    els.fbNew.addEventListener("click", () => {
-      const name = prompt("Name of the new folder:", "ECLS recordings");
+    els.fbNew.addEventListener("click", async () => {
+      const name = await hooks.ask("New folder", "Name of the new folder:", "ECLS recordings", "Create");
       if (name && this.listing) hooks.send({ type: "make_dir", parent: this.listing.path, name });
     });
     els.recPop.addEventListener("submit", (e) => {

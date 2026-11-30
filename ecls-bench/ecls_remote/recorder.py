@@ -5,7 +5,9 @@
                           (MODE/SW states too, as their text). One row per sample, so channels
                           that appear halfway through a run need no special handling.
         samples_wide.csv  the same, one column per channel, written at Stop (for Excel)
-        events.csv        notes, control commands and their outcome, warnings and errors
+        events.csv        notes, control commands and their outcome, every command sent (also typed
+                          in the terminal), warnings and errors, connects and disconnects
+        terminal.csv      every line in and out, exactly as in the Terminal tab (nothing left out)
         session.json      what was connected (descriptors, profiles, names, units, ranges),
                           the screen layout in use, start/stop time. Replay rebuilds the screen
                           from it.
@@ -48,6 +50,9 @@ class Recording:
         self._events_f = (self.dir / "events.csv").open("w", newline="", encoding="utf-8")
         self._events = csv.writer(self._events_f)
         self._events.writerow(["time", "t_ms", "t_s", "link", "type", "text", "data"])
+        self._term_f = (self.dir / "terminal.csv").open("w", newline="", encoding="utf-8")
+        self._term = csv.writer(self._term_f)
+        self._term.writerow(["time", "t_ms", "t_s", "link", "direction", "kind", "level", "text"])
         self._last_flush = time.monotonic()
         self.write_session()
 
@@ -75,10 +80,17 @@ class Recording:
             self.notes.sort()
         self._maybe_flush(force=kind == "note")
 
+    def add_line(self, sid: str, item: dict):
+        """One terminal line (in, out or a status message), as the Terminal tab shows it."""
+        t = item.get("t") or int(time.time() * 1000)
+        self._term.writerow([_iso(t), t, round((t - self.started_ms) / 1000, 3), sid, item.get("dir", ""),
+                             item.get("kind", ""), item.get("level", ""), item.get("text", "")])
+
     def _maybe_flush(self, force=False):
         if force or time.monotonic() - self._last_flush >= FLUSH_S:
             self._samples_f.flush()
             self._events_f.flush()
+            self._term_f.flush()
             self._last_flush = time.monotonic()
 
     def write_session(self, stopped_ms: int | None = None):
@@ -86,7 +98,8 @@ class Recording:
                 "stopped": _iso(stopped_ms) if stopped_ms else None, "stopped_ms": stopped_ms,
                 "samples": self.samples, "devices": self.devices,
                 "layout_key": self.layout_key, "layout": self.layout,
-                "files": {"samples": "samples.csv", "wide": "samples_wide.csv", "events": "events.csv"}}
+                "files": {"samples": "samples.csv", "wide": "samples_wide.csv", "events": "events.csv",
+                          "terminal": "terminal.csv"}}
         tmp = self.dir / "session.json.tmp"
         tmp.write_text(json.dumps(info, indent=1), encoding="utf-8")
         tmp.replace(self.dir / "session.json")
@@ -96,6 +109,7 @@ class Recording:
         stopped = int(time.time() * 1000)
         self._samples_f.close()
         self._events_f.close()
+        self._term_f.close()
         self.write_session(stopped)
         write_wide(self.dir)
         return stopped

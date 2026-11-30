@@ -18,7 +18,7 @@
 //  - On a narrow screen GridStack stacks everything in one column; those positions are never
 //    saved, and editing is off there.
 
-import { DRAG_TYPE, dragState } from "./channels.js";
+import { DRAG_TYPE, controlIcon, dragState } from "./channels.js";
 import { GraphView } from "./graphview.js";
 import {
   COLS, MIN, ROW_PX, SIZES, STYLES, STYLE_NAMES, addLine, canAddLine, freshId, hasRange, newWidget, nextStyle,
@@ -107,15 +107,27 @@ export class Workspace {
       else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); this.redo(); }
     });
     document.addEventListener("click", (e) => {            // close the popups on outside click
-      if (this.settingsPop && !this.settingsPop.contains(e.target) && !e.target.closest(".w-settings, .swatch, .graph-chip i")) this.closeSettings();
+      if (!e.target.isConnected) return;     // the panel was just redrawn under the click: not "outside"
+      if (this.settingsPop && !this.settingsPop.contains(e.target) && !e.target.closest(".w-settings, .swatch, .graph-chip i, dialog")) this.closeSettings();
       if (this.addPop && !this.addPop.contains(e.target) && !e.target.closest(".new-spot")) this.closeAddPopup();
     });
     // Editing: a click on empty space suggests a space there (lined up with the grid); a click
     // on that space opens a small list to pick what goes in it.
+    // Editing: hovering over empty space shows where a widget would go (snapped to the grid);
+    // a click there opens the "Add here" list.
+    els.grid.addEventListener("mousemove", (e) => {
+      if (!this.editing || this.addPop || e.buttons || e.target.closest(".grid-stack-item, .new-spot")) return;
+      const c = this.cellAt(e), s = this.pendingSpot;
+      if (!s || c.y < s.y || c.y >= s.y + s.h || c.x < s.x || c.x >= s.x + s.w) this.suggestAt(c);
+    });
+    els.grid.addEventListener("mouseleave", (e) => {
+      if (this.editing && !this.addPop && !(e.relatedTarget && this.spot.contains(e.relatedTarget))) this.clearSpot();
+    });
     els.grid.addEventListener("click", (e) => {
       if (!this.editing || e.target.closest(".grid-stack-item, .new-spot")) return;
       this.closeAddPopup();
       this.suggestAt(this.cellAt(e));
+      this.openAddPopup();
     });
     // A colour square on a widget (plot title, tile, gauge): change that widget's colours.
     els.grid.addEventListener("click", (e) => {
@@ -324,6 +336,29 @@ export class Workspace {
     const all = this.layout.workspaces;
     for (const w of all) {
       const graph = w.kind === "graph";
+      if (this.renaming === w.id) {                      // renaming in place: a text box in the tab
+        const inp = el("input", "ws-rename");
+        inp.value = w.name;
+        inp.maxLength = 40;
+        inp.setAttribute("aria-label", "Tab name");
+        let done = false;
+        const finish = (save) => {
+          if (done) return;
+          done = true;
+          this.renaming = null;
+          const name = inp.value.trim();
+          if (save && name && name !== w.name) this.edit((l) => { l.workspaces.find((x) => x.id === w.id).name = name; });
+          else this.renderTabs();
+        };
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") { e.preventDefault(); finish(true); }
+          else if (e.key === "Escape") { e.stopPropagation(); finish(false); }
+        });
+        inp.addEventListener("blur", () => finish(true));
+        tabs.append(inp);
+        requestAnimationFrame(() => { inp.focus(); inp.select(); });
+        continue;
+      }
       const t = el("button", `ws-tab${graph ? " graph" : ""}`);
       t.type = "button";
       t.setAttribute("role", "tab");
@@ -419,7 +454,7 @@ export class Workspace {
           const c = t.controls ? this.catalog.controls.get(ref) : this.catalog.channels.get(ref);
           const b = el("button", `add-row${onTab.has(ref) ? " on" : ""}`);
           b.type = "button";
-          const sw = el("span", `ch-sw${t.controls ? " ctl" : c.kind === "SP" ? " target" : ""}`);
+          const sw = t.controls ? controlIcon(c.kind) : el("span", `ch-sw${c.kind === "SP" ? " target" : ""}`);
           if (!t.controls && c.kind !== "SP") sw.style.background = this.factory.colorOf(c);
           const last = !t.controls && this.hooks.store().latest(c.sid, c.id);
           b.append(sw, el("span", "add-name", c.label), el("span", "add-val", last ? `${fmt(last.v)} ${c.unit || ""}` : ""));
@@ -458,10 +493,6 @@ export class Workspace {
       return;
     }
     if (!this.editing) return this.hooks.toast("Press Edit layout first, then add widgets.");
-    if (ctl) {
-      const where = this.layout.workspaces.find((w) => refsOn(w).has(ref));
-      if (where) return this.hooks.toast(`${ctl.label} is already on "${where.name}" (a control can be on screen once).`);
-    }
     const entry = newWidget(ref, this.catalog);
     if (this.pendingSpot) Object.assign(entry, this.pendingSpot);
     const iid = freshId(this.layout, entry.show[0]);
@@ -572,10 +603,17 @@ export class Workspace {
         if (c && ref !== e.target) sw.style.background = (e.colors && e.colors[ref]) || this.factory.colorOf(c);
         row.append(sw, el("span", "w-line-name", c ? `${c.label}${c.unit ? ` (${c.unit})` : ""}` : `${ref} (not connected)`));
         if (e.show === "plot") {
-          const role = el("select");
-          role.setAttribute("aria-label", `Role of ${c ? c.label : ref}`);
-          role.append(new Option("line", "line", false, ref !== e.target), new Option("target (dashed)", "target", false, ref === e.target));
-          role.addEventListener("change", () => this.settingsEdit(iid, (x) => Object.assign(x, setRole(x, ref, role.value))));
+          // Solid line or dashed target: two buttons, the current one highlighted.
+          const role = el("div", "segments w-role");
+          role.setAttribute("aria-label", `How ${c ? c.label : ref} is drawn`);
+          for (const [value, label] of [["line", "Line"], ["target", "Target"]]) {
+            const b = el("button", (ref === e.target) === (value === "target") ? "on" : "", label);
+            b.type = "button";
+            b.title = value === "target" ? "Drawn dashed, as the value the line should follow" : "Drawn as a solid line";
+            if (value === "target" && e.lines.length === 1 && e.lines[0] === ref) { b.disabled = true; b.title = "A plot needs one solid line"; }
+            b.addEventListener("click", () => this.settingsEdit(iid, (x) => Object.assign(x, setRole(x, ref, value))));
+            role.append(b);
+          }
           row.append(role);
           const rm = el("button", "w-line-rm", "×");
           rm.type = "button";
@@ -591,7 +629,55 @@ export class Workspace {
         list.append(row);
       }
       pop.append(list);
-      if (e.show === "plot") pop.append(el("p", "hint", `More ${first && first.unit ? first.unit + " " : ""}channels: drag them from the Channels panel onto this plot. Other units go on a graph tab.`));
+      if (e.show === "plot") {
+        // Add a line: the channels with this plot's unit that aren't on it yet.
+        const unit = first ? first.unit || "" : "";
+        const fits = [...this.catalog.channels.values()].filter((c) => (c.unit || "") === unit && !refs.includes(c.ref));
+        const add = el("select", "w-add-line");
+        add.setAttribute("aria-label", "Add a line");
+        add.append(new Option(fits.length ? `+ Add a line (${unit || "no unit"})…` : `No other ${unit || "unitless"} channels`, ""));
+        for (const c of fits) add.append(new Option(`${c.label}${c.kind === "SP" ? " (target)" : ""}`, c.ref));
+        add.disabled = !fits.length;
+        add.addEventListener("change", () => {
+          if (add.value) this.settingsEdit(iid, (x) => Object.assign(x, addLine(x, add.value, this.catalog)));
+        });
+        pop.append(add, el("p", "hint", "Other units can share a plot on a graph tab (+ Graph)."));
+      }
+
+      // Range: a plot's y axis (automatic or fixed), a tile's bar and a gauge's scale.
+      const [lo0, hi0] = [first?.min, first?.max];
+      pop.append(el("div", "w-pop-label", e.show === "plot" ? "Y axis" : "Range"));
+      const auto = !e.range;
+      const rseg = el("div", "segments");
+      for (const [value, label] of [["auto", e.show === "plot" ? "Automatic" : "From the device"], ["fixed", "Fixed"]]) {
+        const b = el("button", (value === "auto") === auto ? "on" : "", label);
+        b.type = "button";
+        b.addEventListener("click", () => this.settingsEdit(iid, (x) => {
+          if (value === "auto") delete x.range;
+          else x.range = [Number.isFinite(lo0) ? lo0 : 0, Number.isFinite(hi0) ? hi0 : 100];
+        }));
+        rseg.append(b);
+      }
+      pop.append(rseg);
+      if (!auto) {
+        const row = el("div", "w-range");
+        const mk = (i, label) => {
+          const inp = el("input");
+          inp.type = "number";
+          inp.step = "any";
+          inp.value = String(e.range[i]);
+          inp.setAttribute("aria-label", label);
+          inp.addEventListener("change", () => {
+            const v = Number(inp.value), other = this.entry(iid).range[1 - i];
+            if (!Number.isFinite(v) || (i === 0 ? v >= other : v <= other)) { inp.value = String(this.entry(iid).range[i]); return; }
+            this.settingsEdit(iid, (x) => { x.range = i === 0 ? [v, x.range[1]] : [x.range[0], v]; });
+          });
+          return [el("span", "", label), inp];
+        };
+        row.append(...mk(0, "min"), ...mk(1, "max"));
+        if (first && first.unit) row.append(el("span", "hint", first.unit));
+        pop.append(row);
+      }
 
       const lines = e.show === "plot" ? e.lines : [e.lines[0]];
       for (const ref of lines) {
@@ -620,7 +706,11 @@ export class Workspace {
     }
     const rm = el("button", "btn danger w-pop-remove", "Remove widget");
     rm.type = "button";
-    rm.addEventListener("click", () => this.removeItem(iid));
+    rm.addEventListener("click", async () => {
+      const title = this.factory.title(e);
+      this.closeSettings();
+      if (await this.hooks.confirm(`Remove "${title}"?`, "It leaves this tab. Its channels stay in the Channels list, so you can add it again.", "Remove")) this.removeItem(iid);
+    });
     pop.append(rm);
     document.body.append(pop);
     const r = anchor.getBoundingClientRect();
@@ -782,28 +872,31 @@ export class Workspace {
   }
 
   newWorkspace() {
-    const name = prompt("Name of the new tab:", `Tab ${this.layout.workspaces.length + 1}`);
-    if (!name) return;
+    const id = freshId(this.layout, "ws");
     this.edit((l) => {
-      const id = freshId(l, "ws");
-      l.workspaces.push({ id, name: name.slice(0, 40), kind: "dash", items: {} });
+      l.workspaces.push({ id, name: `Tab ${l.workspaces.filter((w) => w.kind !== "graph").length + 1}`, kind: "dash", items: {} });
       l.active = id;
     });
+    this.rename({ id });                       // straight into naming it
   }
 
   rename(w) {
-    const name = prompt(w.kind === "graph" ? "Rename graph:" : "Rename tab:", w.name);
-    if (name) this.edit((l) => { l.workspaces.find((x) => x.id === w.id).name = name.slice(0, 40); });
+    this.renaming = w.id;
+    this.renderTabs();
   }
 
-  deleteWorkspace(w) {
-    const what = w.kind === "graph" ? `Close graph "${w.name}"?` : `Delete tab "${w.name}" and its widgets?`;
-    if (!confirm(`${what} (Undo brings it back while editing.)`)) return;
-    this.edit((l) => { l.workspaces = l.workspaces.filter((x) => x.id !== w.id); });
+  async deleteWorkspace(w) {
+    const graph = w.kind === "graph";
+    const ok = await this.hooks.confirm(graph ? `Close graph "${w.name}"?` : `Delete tab "${w.name}"?`,
+      graph ? "Its lines go; the channels stay in the Channels list." : "Its widgets go with it. Undo (while editing) brings it back.",
+      graph ? "Close" : "Delete");
+    if (ok) this.edit((l) => { l.workspaces = l.workspaces.filter((x) => x.id !== w.id); });
   }
 
-  reset() {
-    if (!confirm("Go back to this device's default screen (from its setup file, or the automatic one)? Undo brings yours back.")) return;
+  async reset() {
+    const ok = await this.hooks.confirm("Reset the layout?",
+      "Back to this device's default screen (from its setup file, or the automatic one). Undo brings yours back.", "Reset");
+    if (!ok) return;
     clearTimeout(this.saveTimer);        // a save still waiting must not bring it back
     this.pushUndo();
     this.layout = this.defaults();

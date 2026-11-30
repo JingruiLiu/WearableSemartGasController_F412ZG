@@ -16,6 +16,20 @@ export const DRAG_TYPE = "application/x-ecls-ref";
 export const dragState = { ref: null };
 const STALE_MS = 3000;
 
+// Controls aren't drawn, so they get no colour: an icon says what kind of control it is.
+const ICONS = {
+  SP: '<path d="M4 12h16"/><circle cx="14" cy="12" r="3" fill="currentColor"/>',                 // setpoint: a slider
+  ACTION: '<rect x="4" y="7" width="16" height="10" rx="3"/><path d="M10 10l4 2-4 2z" fill="currentColor"/>', // a button
+  SW: '<rect x="3" y="8" width="18" height="8" rx="4"/><circle cx="16" cy="12" r="2.5" fill="currentColor"/>',  // a switch
+  MODE: '<path d="M5 7h14M5 12h14M5 17h14"/><circle cx="5" cy="12" r="1.6" fill="currentColor"/>',            // a list
+};
+export function controlIcon(kind) {
+  const s = document.createElement("span");
+  s.className = "ch-icon";
+  s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">${ICONS[kind] || ICONS.ACTION}</svg>`;
+  return s;
+}
+
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -163,7 +177,7 @@ export class ChannelPanel {
   controlRow(ref) {
     const c = this.catalog.controls.get(ref);
     const { row, name, add } = this.row(ref, c.label, c.kind === "ACTION" ? "button" : c.kind === "SP" ? "setpoint" : "");
-    row.append(el("span", "ch-sw ctl"), name, el("span", "ch-val"), add);
+    row.append(controlIcon(c.kind), name, el("span", "ch-val"), add);
     return row;
   }
 

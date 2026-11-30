@@ -12,7 +12,7 @@ from ecls_remote.hub import Hub
 from ecls_remote.protocol import frame
 from ecls_remote.session import Session
 
-RUI = config.BUILTIN_DIR / "rui_ecls.json"
+RUI = config.BUILTIN_DIR / "ecls_wearable.json"
 
 # What Rui's main loop prints (firmware/lab_reference: co2.c, control.c, blowers.c).
 RUI_LINES = [
@@ -44,7 +44,7 @@ def problems(data) -> list:
 class Parse(unittest.TestCase):
     def test_rui_default_is_valid(self):
         cfg = config.parse(RUI.read_text(), RUI.name, "built-in")
-        self.assertEqual(cfg["name"], "Rui ECLS firmware")
+        self.assertEqual(cfg["name"], "ECLS wearable")
         ids = {c["id"] for c in cfg["channels"]}
         self.assertTrue({"current_flow", "flow_setpoint", "egco2", "target_egco2", "blower_m2_sweep"} <= ids)
         self.assertEqual([c["id"] for c in cfg["controls"]], ["TEGCO2", "MSWEEP", "AUTOSWEEP", "FLOWPID"])
@@ -149,14 +149,14 @@ class InSession(unittest.TestCase):
     def test_rui_output_gets_names_units_and_egco2(self):
         self.feed_rui()
         s = self.s
-        self.assertEqual(s.profile["name"], "Rui ECLS firmware")
+        self.assertEqual(s.profile["name"], "ECLS wearable")
         self.assertEqual(s.channels["current_flow"]["label"], "Sweep flow")
         self.assertEqual(s.channels["current_flow"]["unit"], "LPM")
         self.assertEqual(s.channels["blower_m2_sweep"]["hint"], "gauge")
         s.on_line("Exhaust CO2: 5.000000 - Temperature: 25.000000")
         self.assertAlmostEqual(s.samples["egco2"][-1][1], 38.0)          # 5 vol% x 7.6 mmHg
         summary = s.summary()
-        self.assertEqual(summary["config"]["name"], "Rui ECLS firmware")
+        self.assertEqual(summary["config"]["name"], "ECLS wearable")
         self.assertEqual([g["name"] for g in summary["config"]["groups"]][:2], ["Sweep flow", "EGCO2"])
         self.assertEqual(len(summary["controls"]), 4)
 
@@ -169,11 +169,11 @@ class InSession(unittest.TestCase):
         self.assertNotIn("egco2", self.s.channels)                                  # calculated: gone
         self.feed_rui()
         self.assertIsNone(self.s.profile)                                           # "none" sticks
-        self.s.choose_config("Rui ECLS firmware")
+        self.s.choose_config("ECLS wearable")
         self.assertEqual(self.s.channels["current_flow"]["label"], "Sweep flow")
         self.s.choose_config("auto")
         self.feed_rui()
-        self.assertEqual(self.s.profile["name"], "Rui ECLS firmware")
+        self.assertEqual(self.s.profile["name"], "ECLS wearable")
 
     def test_chosen_config_beats_descriptor_auto_does_not(self):
         s = Session("tcp", "tcp", "Wi-Fi", self.cfgs)
@@ -191,7 +191,7 @@ class InSession(unittest.TestCase):
             send(r)
         self.assertIsNone(s.profile)                                         # ...until it describes itself
         self.assertEqual(s.channels["current_flow"]["label"], "Flow")
-        s.choose_config("Rui ECLS firmware")                                 # the operator insists
+        s.choose_config("ECLS wearable")                                 # the operator insists
         self.assertEqual(s.channels["current_flow"]["label"], "Sweep flow")
         self.assertEqual(s.controls()[0]["source"], "profile")
         s.choose_config("auto")
@@ -268,12 +268,12 @@ class Upload(unittest.TestCase):
         self.assertEqual(self.s.config_choice, "auto")
         self.assertIsNone(self.s.profile)
         self.assertNotIn("serial:x", self.hub.settings.get("device_configs"))     # not remembered either
-        self.assertEqual([c["name"] for c in self.hub.profiles], ["Rui ECLS firmware"])
+        self.assertEqual([c["name"] for c in self.hub.profiles], ["ECLS wearable"])
 
     def test_builtin_cannot_be_deleted(self):
-        r = self.hub.config_delete("Rui ECLS firmware")
+        r = self.hub.config_delete("ECLS wearable")
         self.assertFalse(r["ok"])
-        self.assertTrue((config.BUILTIN_DIR / "rui_ecls.json").is_file())
+        self.assertTrue((config.BUILTIN_DIR / "ecls_wearable.json").is_file())
         self.assertFalse(self.hub.config_delete("nonexistent")["ok"])
 
     def test_delete_override_goes_back_to_builtin(self):
@@ -281,9 +281,9 @@ class Upload(unittest.TestCase):
         edited["channels"][0]["label"] = "Flow (mine)"
         self.hub.config_upload("serial:x", "mine.json", json.dumps(edited))
         self.assertEqual(self.s.channels["current_flow"]["label"], "Flow (mine)")
-        self.assertTrue(self.hub.config_delete("Rui ECLS firmware")["ok"])          # the uploaded copy
+        self.assertTrue(self.hub.config_delete("ECLS wearable")["ok"])          # the uploaded copy
         self.assertEqual(self.s.profile["source"], "built-in")
-        self.assertEqual(self.s.config_choice, "Rui ECLS firmware")
+        self.assertEqual(self.s.config_choice, "ECLS wearable")
         self.assertEqual(self.s.channels["current_flow"]["label"], "Sweep flow")
 
     def test_broken_file_on_disk_is_reported_not_fatal(self):
@@ -292,7 +292,7 @@ class Upload(unittest.TestCase):
         hub = Hub(None, log_dir=self.tmp / "logs")
         s = hub._session("serial:z", "serial", "USB")
         self.assertTrue(any("broken.json" in i["text"] for i in s.history))
-        self.assertEqual([c["name"] for c in hub.profiles], ["Rui ECLS firmware"])
+        self.assertEqual([c["name"] for c in hub.profiles], ["ECLS wearable"])
         self.assertIsNone(hub.config_text("../ecls-remote-settings.json"))
 
 

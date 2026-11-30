@@ -224,6 +224,8 @@ dialog.help::backdrop { background: rgb(0 0 0 / 0.35); }
               border-radius: 50%; border: 1px solid var(--border); background: var(--panel); color: var(--text);
               font: 13px/1 var(--font); cursor: pointer; padding: 0; }
 .editing-layout .w-settings { display: block; pointer-events: auto; }
+/* Settings work any time: the ⚙ shows when the pointer is over a widget (always while editing). */
+.grid-stack-item:hover .w-settings, .grid-stack-item:focus-within .w-settings { display: block; }
 .w-settings:hover { border-color: var(--accent); color: var(--accent); }
 .w-pop { width: 300px; }
 .w-pop-label { font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
@@ -384,6 +386,9 @@ dialog.confirm::backdrop { background: rgb(0 0 0 / 0.45); }
 dialog.confirm h2 { margin: 0 0 6px; font-size: 16px; }
 dialog.confirm p { margin: 0 0 16px; color: var(--muted); }
 .confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+#confirm-input { display: block; width: 100%; box-sizing: border-box; margin: -6px 0 16px; font: inherit; color: var(--text);
+                 background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; }
+#confirm-input[hidden] { display: none; }
 
 .commands-panel { overflow: auto; padding: 6px 12px; }
 table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -435,7 +440,7 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .plot-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 /* Narrow plot: no room for "Time: … Sweep flow: … Sweep setpoint: …" next to the title, and
    uPlot's inline legend would wrap into a tall column. Drop it (the tiles show the values). */
-@container (max-width: 460px) { .plot-head .u-legend { display: none; } }
+@container (max-width: 460px) { .plot-head .plot-legend { display: none; } }
 @container (max-width: 260px) { .plot-stats { display: none; } }
 
 /* uPlot: theme its legend and cursor to match. */
@@ -528,7 +533,10 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .serial-form { width: 260px; flex: none; }
 .serial-form h3 { margin: 0 0 8px; font-size: 13px; }
 .serial-form .row { display: flex; gap: 6px; margin-bottom: 6px; }
-.serial-form select, .serial-form input { flex: 1; }
+.serial-form select, .serial-form input { flex: 1; min-width: 0; }
+#serial-other { display: block; width: 100%; box-sizing: border-box; margin-bottom: 6px; font: inherit; font-size: 13px;
+  color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+#serial-other[hidden] { display: none; }
 .config-form { width: 300px; }
 .config-form .hint { margin: 0 0 8px; }
 .config-form .field { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
@@ -624,14 +632,15 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .ch-topic > summary .car { display: inline-block; width: 10px; transition: transform 0.15s; }
 .ch-topic[open] > summary .car { transform: rotate(90deg); }
 .ch-topic > summary .count { margin-left: auto; font-weight: 400; letter-spacing: 0; text-transform: none; }
-.ch-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 20px; align-items: center; gap: 8px;
+.ch-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 20px; align-items: center; gap: 8px;
           padding: 3px 10px 3px 14px; border-left: 2px solid transparent; font-size: 13px; }
 .ch-row:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .ch-row.on { border-left-color: var(--accent); }
 .ch-row.can-add { cursor: grab; }
 .ch-sw { width: 10px; height: 10px; border-radius: 3px; background: var(--series-neutral); }
 .ch-sw.target { background: none; border: 2px dashed var(--target); border-radius: 50%; }
-.ch-sw.ctl { background: none; border: 2px solid var(--muted); border-radius: 2px; }
+.ch-icon { width: 14px; height: 14px; color: var(--accent); display: inline-flex; margin-left: -2px; }
+.ch-icon svg { width: 14px; height: 14px; }
 .ch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ch-name small { color: var(--muted); margin-left: 5px; font-size: 11px; }
 .ch-val { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text); white-space: nowrap; }
@@ -667,7 +676,7 @@ body.dragging-channel .new-spot { pointer-events: none; }
               border-radius: 6px; padding: 5px 9px; margin-bottom: 6px; }
 .add-list { overflow: auto; min-height: 0; flex: 1; margin: 0 -8px; }
 .add-topic { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: 8px 8px 2px; }
-.add-row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%;
+.add-row { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%;
            border: 0; background: none; padding: 4px 8px; font: inherit; font-size: 13px; color: var(--text); text-align: left;
            cursor: pointer; border-radius: 5px; }
 .add-row:hover, .add-row:focus-visible { background: color-mix(in srgb, var(--accent) 10%, transparent); }
@@ -752,3 +761,30 @@ body.dragging-channel .new-spot { pointer-events: none; }
   .statusbar { flex-wrap: wrap; gap: 4px 16px; }
 }
 .links-note { margin: 0 0 8px; font-size: 13px; color: var(--muted); flex-basis: 100%; }
+
+/* Theme switch: a slow, even crossfade of the whole page (see theme.js). */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 0.55s; animation-timing-function: ease-in-out; }
+
+/* Widget settings: line/target buttons, add a line, range, tab rename. */
+.w-line .w-role { display: inline-flex; }
+.w-line .w-role button { font-size: 11.5px; padding: 2px 7px; }
+.w-add-line { width: 100%; margin-top: 6px; font-size: 13px; }
+.w-range { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.w-range input { width: 80px; font: inherit; font-size: 13px; color: var(--text); background: var(--bg);
+                 border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.w-range .hint { margin: 0; }
+.ws-rename { font: 600 13px var(--font); width: 130px; padding: 4px 8px; color: var(--text); background: var(--bg);
+             border: 1px solid var(--accent); border-radius: 6px; }
+
+/* Plot legend: colour, name, value, eye (hide the line for now). */
+.plot-legend { margin-left: auto; display: flex; gap: 12px; font-size: 12px; font-weight: 400; color: var(--muted); overflow: hidden; }
+.pl-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pl-item .pl-sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.pl-item .pl-target { width: 12px; height: 0; border-top: 2px dashed var(--target); display: inline-block; }
+.pl-item b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.pl-item.off span, .pl-item.off b { opacity: 0.45; text-decoration: line-through; }
+.pl-eye { border: 0; background: none; padding: 0 1px; color: var(--muted); cursor: pointer; display: inline-flex; }
+.pl-eye:hover { color: var(--accent); }
+.pl-eye svg { width: 14px; height: 14px; }
+.graph-all-hidden { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 13px;
+                    border: 1px dashed var(--border); border-radius: 8px; }

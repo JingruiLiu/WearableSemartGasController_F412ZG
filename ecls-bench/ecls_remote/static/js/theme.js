@@ -20,14 +20,23 @@ export function initTheme(button) {
   const changed = () => { render(); window.dispatchEvent(new Event("themechange")); };
   button.addEventListener("click", () => {
     const next = currentTheme() === "dark" ? "light" : "dark";
-    // Fade the colours over instead of snapping (class removed when the fade is over).
-    root.classList.add("theme-anim");
     button.classList.toggle("spin");
-    clearTimeout(button._animTimer);
-    button._animTimer = setTimeout(() => root.classList.remove("theme-anim"), 450);
-    root.dataset.theme = next;
-    try { localStorage.setItem(KEY, next); } catch (e) { /* private window: just don't remember */ }
-    changed();
+    const apply = () => {
+      root.dataset.theme = next;
+      try { localStorage.setItem(KEY, next); } catch (e) { /* private window: just don't remember */ }
+      changed();
+    };
+    // A crossfade of the whole page, plots included (the browser fades a snapshot of the old
+    // look into the new one). Without View Transitions: fade the CSS colours instead.
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (document.startViewTransition && !still) {
+      document.startViewTransition(apply);
+    } else {
+      root.classList.add("theme-anim");
+      clearTimeout(button._animTimer);
+      button._animTimer = setTimeout(() => root.classList.remove("theme-anim"), 450);
+      apply();
+    }
   });
   darkQuery.addEventListener("change", changed);  // OS theme changed while open
   render();

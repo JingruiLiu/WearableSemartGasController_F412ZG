@@ -36,8 +36,13 @@ python.exe to PATH"** in the installer. Then, in the `ecls-bench` folder:
 | Install | `python3 -m venv .venv`<br>`.venv/bin/pip install -r requirements.txt` | `python -m venv .venv`<br>`.venv\Scripts\pip install -r requirements.txt` |
 | Start | `.venv/bin/python -m ecls_remote` | `.venv\Scripts\python -m ecls_remote` |
 
-Starting it opens a browser tab at `http://localhost:8750/`. Leave the terminal window open while
-you use it. To stop: the **⏻** button (top right) or Ctrl+C in the terminal.
+**Or just double-click** `Start ECLS-Remote.command` (macOS) / `Start ECLS-Remote.bat` (Windows)
+in the `ecls-bench` folder: it does the install the first time and then starts it. A desktop
+shortcut to it is the "app" to click.
+
+ECLS-Remote opens in its own window (Chrome or Edge app mode; otherwise a browser tab at
+`http://localhost:8750/`). Leave the terminal window open while you use it. To stop: the **⏻**
+button (top right), or close the terminal window.
 
 ## 3. Flash the board
 
@@ -116,7 +121,7 @@ sensor-only test, leave the blowers disconnected or unpowered.
 blower PWM gauge, Exhaust CO2, and the controls. **Control** tab: PID gains and PID terms.
 **Flow & CO2**: a graph tab with sweep flow, EGCO2 and blower PWM on one plot, each on its own axis.
 Names, units, sections and this default screen come from the device's setup file
-`ecls_remote/configs/rui_ecls.json` (see [CONFIG.md](CONFIG.md)).
+`ecls_remote/configs/ecls_wearable.json` (see [CONFIG.md](CONFIG.md)).
 
 - **Channels** (left of the tabs) lists everything the board sends, by section, with live
   values and a search box. Close it with ×.
@@ -137,7 +142,7 @@ Names, units, sections and this default screen come from the device's setup file
 **Controls.** Press **Controls locked** to unlock (locks again after 60 s unused), set a value,
 **Set**. A control says "confirmed" only when her firmware prints its reply
 (`Target EGCO2 = 42.000 mmHg`). Her firmware doesn't range-check its inputs: the limits in
-`rui_ecls.json` are the only guard. Sweep (0.7–20 LPM) comes from her `control.h`; the tEGCO2
+`ecls_wearable.json` are the only guard. Sweep (0.7–20 LPM) comes from her `control.h`; the tEGCO2
 (20–60 mmHg) and PID gain limits are **placeholders until Rui confirms them**.
 
 **Terminal.** Everything the board prints, live. Tick **raw** to type her commands directly:
@@ -150,11 +155,11 @@ then click the moment on a plot. Each recording is a folder in `recordings/`:
 |---|---|
 | `samples.csv` | every value: time, link, channel, value (one row per value) |
 | `samples_wide.csv` | the same, one column per channel, for Excel (written at Stop) |
-| `events.csv` | warnings/errors from the board, commands sent and their outcome, notes |
+| `events.csv` | warnings/errors from the board, every command sent (typed ones too) and its outcome, notes, connects |
+| `terminal.csv` | every line in and out, exactly as in the Terminal |
 | `session.json` | channels, units, device config and layout, for **Replay** |
 
-Ordinary terminal lines (start-up messages, `=====`) are not in a recording; only values,
-warnings/errors, commands and notes are. Every command is also logged in `logs/commands-<date>.csv`.
+Everything the board printed is in `terminal.csv`, start-up messages included. Every command is also logged in `logs/commands-<date>.csv`.
 
 **Unplugged or finished with a board?** Its widgets stay (a loose cable doesn't wipe the
 screen). To remove them: **Links** > the link's card > **Forget**.

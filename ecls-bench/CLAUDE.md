@@ -34,8 +34,9 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign); README.md = user guide
-  (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (user fills it in). Control "confirmed" messages clear after 3 s (user request); refusals stay.
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes); README.md = user guide
+  (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (v1, filled in); v2.0 full-platform
+  review: docs/REVIEW_V2.md (user fills it in, then says "read the v2 review"). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Rui profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with Rui; sweep
   0.7-20 is from her control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
 - Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
@@ -76,6 +77,19 @@ commands; the long-term goal is a universal, self-describing lab data platform
   badges, no toasts on double-click. Colours: every channel one of 8 by device order, distinct
   within a plot, click any swatch to change. One device at a time (hub refuses 2nd link, notice
   msg; forgets offline leftovers; idle Wi-Fi listener = a line, not a card). Recording needs a name.
+- 2026-11-30 v2 review round (docs/REVIEW_V2.md): config renamed "ECLS wearable" (ecls_wearable.json;
+  user settings updated); theme crossfade (View Transitions); port picker = select + "Other port…";
+  link cards rebuilt only on structural change (Disconnect needed many clicks); in-app dialogs only
+  (confirmDialog/promptDialog, no browser prompt/confirm); controls on several tabs (ControlPanel
+  widgets = Map<key, Set>); control icons in lists; ⚙ any time (hover), edit mode = arrange/add/remove;
+  hover shows suggested space; Line/Target buttons; + Add a line; widget range (entry.range: plot y
+  fixed, tile/gauge min/max); own plot legend with eye; graph hide = rebuilt from visible lines;
+  zoom min span 5 s, gentle wheel, live steps accumulate; inline tab rename; remove widget asks;
+  recordings add terminal.csv (every line) + "sent" events; launchers "Start ECLS-Remote.command/.bat",
+  app window (Chrome/Edge --app, --tab for a tab), already-running -> just opens; PWA manifest + icons.
+  Universal protocol: docs/PROTOCOL.md v2 DRAFT, decisions D1 always framed, D2 SEC record, D3 keep
+  compat fallback, D4 add alarm level (+ E,clear). NOT BUILT YET: next = PC side (SEC/ACT/DO/E/alarm
+  banner), C reference snippets, conformance checker, port Rui's firmware.
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)

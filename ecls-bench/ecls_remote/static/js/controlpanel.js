@@ -36,13 +36,13 @@ export class ControlPanel {
     this.replay = false;          // replaying a recording: every control stays disabled
     this.list = [];               // every control of every device, with its latest state
     this.names = new Map();       // sid -> device name
-    this.widgets = new Map();     // "sid|id" -> widget (only those placed on screen)
+    this.widgets = new Map();     // "sid|id" -> Set of widgets: a control can be on several tabs
     this.requests = new Map();    // req id -> { widget, value } (for error messages)
   }
 
   setArmed(armed) {
     this.armed = armed && !this.replay;   // never while replaying a recording
-    for (const w of this.widgets.values()) w.setEnabled(this.armed);
+    for (const set of this.widgets.values()) for (const w of set) w.setEnabled(this.armed);
   }
 
   // names: sid -> device name. Returns the control list.
@@ -50,7 +50,7 @@ export class ControlPanel {
     this.list = [];
     for (const s of sessions) for (const c of s.controls || []) this.list.push({ sid: s.sid, ...c });
     this.names = names;
-    for (const c of this.list) this.widgets.get(`${c.sid}|${c.id}`)?.update(c);
+    for (const c of this.list) for (const w of this.widgets.get(`${c.sid}|${c.id}`) || []) w.update(c);
     return this.list;
   }
 
@@ -64,8 +64,9 @@ export class ControlPanel {
     container.appendChild(w.root);
     w.setEnabled(this.armed);
     w.update(c);
-    this.widgets.set(key, w);
-    return { el: w.root, destroy: () => { w.root.remove(); this.widgets.delete(key); } };
+    if (!this.widgets.has(key)) this.widgets.set(key, new Set());
+    this.widgets.get(key).add(w);
+    return { el: w.root, destroy: () => { w.root.remove(); this.widgets.get(key)?.delete(w); } };
   }
 
   // What makes a control widget different (rebuild it if this changes).
