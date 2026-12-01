@@ -1,11 +1,12 @@
 // Dial gauge (M6), like Synex's: a 240° scale from the channel's min to max, a needle,
 // and the value written out underneath, so reading it never depends on the needle alone.
 //
-// Only for channels with a real min/max: a dial without a true range would be misleading.
+// Scale (⚙ Range): Automatic (default: round numbers around the last minute of values, redrawn
+// only when the values leave it), Device (the setup file's / descriptor's min..max) or Fixed.
 // A channel with a target shows it as a mark on the scale and as text under the value.
 // The dial keeps its shape inside whatever box the layout gives it (any width and height).
 
-import { fmt } from "./tiles.js";
+import { fmt, recentScale } from "./tiles.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const START = 150, SWEEP = 240;      // degrees, clockwise from 3 o'clock: 7 o'clock round to 5 o'clock
@@ -36,12 +37,14 @@ function tickStep(span) {
 }
 
 export class Gauge {
-  constructor(container, ch, color, store, target = null) {
+  // scale: { mode: "auto" } or { lo, hi }
+  constructor(container, ch, color, store, target = null, scale = null) {
     this.ch = ch;
     this.target = target;
     this.store = store;
-    this.lo = ch.min;
-    this.hi = ch.max;
+    this.auto = !scale || scale.mode === "auto";
+    [this.lo, this.hi] = this.auto ? recentScale(store, ch, null) || [0, 100] : [scale.lo, scale.hi];
+    this.autoAt = Date.now();
     this.el = document.createElement("div");
     this.el.className = "gauge";
     const s = svg("svg", { viewBox: "0 0 200 180", role: "img", "aria-label": `${ch.label} gauge`,
@@ -50,14 +53,8 @@ export class Gauge {
     svg("path", { d: arc(START, START + SWEEP, R), class: "g-track" }, s);
     this.valueArc = svg("path", { d: "", class: "g-value", stroke: color }, s);
 
-    const step = tickStep(this.hi - this.lo);
-    for (let v = Math.ceil(this.lo / step) * step; v <= this.hi + step * 1e-6; v += step) {
-      const a = this.angle(v);
-      const [x0, y0] = point(a, R - 9), [x1, y1] = point(a, R - 17);
-      svg("line", { x1: x0, y1: y0, x2: x1, y2: y1, class: "g-tick" }, s);
-      const [tx, ty] = point(a, R - 28);
-      svg("text", { x: tx, y: ty + 3.5, class: "g-label" }, s).textContent = fmt(Number(v.toPrecision(6)));
-    }
+    this.ticks = svg("g", {}, s);
+    this.drawScale();
 
     // Target: a short bar across the scale, in the target-line colour.
     this.targetMark = svg("line", { class: "g-target", x1: 0, y1: 0, x2: 0, y2: 0, visibility: "hidden" }, s);
@@ -81,12 +78,29 @@ export class Gauge {
     this.update();
   }
 
+  drawScale() {
+    this.ticks.replaceChildren();
+    const step = tickStep(this.hi - this.lo);
+    for (let v = Math.ceil(this.lo / step) * step; v <= this.hi + step * 1e-6; v += step) {
+      const a = this.angle(v);
+      const [x0, y0] = point(a, R - 9), [x1, y1] = point(a, R - 17);
+      svg("line", { x1: x0, y1: y0, x2: x1, y2: y1, class: "g-tick" }, this.ticks);
+      const [tx, ty] = point(a, R - 28);
+      svg("text", { x: tx, y: ty + 3.5, class: "g-label" }, this.ticks).textContent = fmt(Number(v.toPrecision(6)));
+    }
+  }
+
   angle(v) {
     const f = Math.min(1, Math.max(0, (v - this.lo) / (this.hi - this.lo)));
     return START + SWEEP * f;
   }
 
   update() {
+    if (this.auto && Date.now() - this.autoAt >= 1000) {     // automatic scale: once a second
+      this.autoAt = Date.now();
+      const r = recentScale(this.store, this.ch, [this.lo, this.hi]);
+      if (r && (r[0] !== this.lo || r[1] !== this.hi)) { [this.lo, this.hi] = r; this.drawScale(); }
+    }
     const last = this.store.latest(this.ch.sid, this.ch.id);
     const unit = this.ch.unit ? ` ${this.ch.unit}` : "";
     this.el.classList.toggle("stale", !last || Date.now() - last.t > STALE_MS);

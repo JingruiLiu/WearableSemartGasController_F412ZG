@@ -5,7 +5,7 @@ Every framed line is   <body>*<CRC-16/CCITT-FALSE as 4 hex digits>
     PC -> device   body = seq,VERB,args...
 
 A line without a frame is not an error here: it is plain text from a device that doesn't
-frame its output (e.g. the lab firmware's printf on USB serial). The compat adapter reads it.
+frame its output (e.g. The lab firmware's printf on USB serial). The compat adapter reads it.
 """
 
 from dataclasses import dataclass, field

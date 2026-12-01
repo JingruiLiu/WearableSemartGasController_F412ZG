@@ -1,7 +1,7 @@
 # ECLS-Remote over USB: setup, use and simulation
 
-How to watch, record and control Rui's ECLS firmware from a PC over the Nucleo's USB cable.
-Nothing in her firmware has to change: ECLS-Remote reads the lines it already prints and
+How to watch, record and control the ECLS lab firmware from a PC over the Nucleo's USB cable.
+Nothing in the lab firmware has to change: ECLS-Remote reads the lines it already prints and
 sends the commands it already understands. You can also try everything without a board,
 with the simulator ([section 7](#7-simulate-it-without-a-board)).
 
@@ -11,7 +11,7 @@ Works on Windows and macOS. Prototype for bench work only. Not a medical device.
 
 ## 1. What you need
 
-- A **Nucleo-F412ZG** with Rui's firmware (or the parts to flash it, section 3).
+- A **Nucleo-F412ZG** with the lab firmware (or the parts to flash it, section 3).
 - A **USB cable** to the Nucleo's **ST-LINK** port (the micro-USB at the top, the one
   STM32CubeIDE uses).
 - A PC with **Python 3.10 or newer**, and **git** (or download the code as a ZIP).
@@ -19,7 +19,7 @@ Works on Windows and macOS. Prototype for bench work only. Not a medical device.
 
 ## 2. Get the code and install (once per PC)
 
-The PC software is on the **`dev_logger`** branch (Rui's firmware is on `master`; they are kept apart).
+The PC software is on the **`dev_logger`** branch (the lab firmware is on `master`; they are kept apart).
 
 ```
 git clone -b dev_logger git@github.com:JingruiLiu/WearableSemartGasController_F412ZG.git
@@ -46,9 +46,9 @@ button (top right), or close the terminal window.
 
 ## 3. Flash the board
 
-Any build of Rui's firmware works as it is. Two ways:
+Any build of the lab firmware works as it is. Two ways:
 
-**A. From her project in STM32CubeIDE:** open the project, build, then **Run** (green arrow).
+**A. From the firmware project in STM32CubeIDE:** open the project, build, then **Run** (green arrow).
 
 **B. A ready-made build, without building anything:** the repository's `master` branch has one
 at `Debug/WSR_NUCLEO144-F412ZG.elf`. Flash it with **STM32CubeProgrammer** (free from ST): connect
@@ -58,15 +58,15 @@ STM32_Programmer_CLI -c port=SWD mode=UR -w WSR_NUCLEO144-F412ZG.elf -v -rst
 ```
 (`STM32_Programmer_CLI` comes with STM32CubeProgrammer, in its `bin` folder; STM32CubeIDE also
 has a copy inside its install folder.) To get the file without switching branches:
-`git show origin/master:Debug/WSR_NUCLEO144-F412ZG.elf > rui.elf`
+`git show origin/master:Debug/WSR_NUCLEO144-F412ZG.elf > lab.elf`
 
-> **Known issue (2026-11-19):** a newer build of Rui's firmware with SD-card logging (prints
+> **Known issue (2026-11-19):** a newer build of the lab firmware with SD-card logging (prints
 > `SD_Report` at start-up) stops after `Blower M2 is set` when no SD card is inserted: no
 > data follows. The build on `master` doesn't have this problem. Its source isn't on GitHub yet.
 
 ## 4. Connect the sensors (optional)
 
-All three of Rui's sensors share **one I2C bus, I2C2**, wired in parallel (same two wires for every
+All three of the firmware's sensors share **one I2C bus, I2C2**, wired in parallel (same two wires for every
 sensor; each answers to its own address):
 
 | Sensor pin | Nucleo pin | Header |
@@ -87,7 +87,7 @@ USB while wiring. A sensor that doesn't answer prints errors ending in `: 1` at 
 `Error executing stc3x_self_test(): 1`): that means "no reply on I2C". Check power, swapped SDA/SCL,
 and the address.
 
-⚠️ In AUTO mode (the default) her firmware drives the **blowers** from the CO2 reading. For a
+⚠️ In AUTO mode (the default) the lab firmware drives the **blowers** from the CO2 reading. For a
 sensor-only test, leave the blowers disconnected or unpowered.
 
 ## 5. First connection
@@ -140,12 +140,12 @@ Names, units, sections and this default screen come from the device's setup file
   in one file; **Upload…** it on the lab PC to get the same screen.
 
 **Controls.** Press **Controls locked** to unlock (locks again after 60 s unused), set a value,
-**Set**. A control says "confirmed" only when her firmware prints its reply
-(`Target EGCO2 = 42.000 mmHg`). Her firmware doesn't range-check its inputs: the limits in
-`ecls_wearable.json` are the only guard. Sweep (0.7–20 LPM) comes from her `control.h`; the tEGCO2
-(20–60 mmHg) and PID gain limits are **placeholders until Rui confirms them**.
+**Set**. A control says "confirmed" only when the lab firmware prints its reply
+(`Target EGCO2 = 42.000 mmHg`). The lab firmware doesn't range-check its inputs: the limits in
+`ecls_wearable.json` are the only guard. Sweep (0.7–20 LPM) comes from the original `control.h`; the tEGCO2
+(20–60 mmHg) and PID gain limits are **placeholders until the firmware author confirms them**.
 
-**Terminal.** Everything the board prints, live. Tick **raw** to type her commands directly:
+**Terminal.** Everything the board prints, live. Tick **raw** to type the firmware's commands directly:
 `[SetEGCO2]40`, `[SetSweep]4`, `[PID]1.2 0.1 0`, `[AutoSweep]` (no lock, no range check).
 
 **Recording.** **Record** (top right) > name > **Start recording**. Add notes with **+ Note**,
@@ -166,8 +166,8 @@ screen). To remove them: **Links** > the link's card > **Forget**.
 
 ## 7. Simulate it without a board
 
-The simulator prints exactly what Rui's firmware prints (her real `printf` lines) and answers
-her commands, so the whole setup can be tried and demonstrated without hardware. Run it in a
+The simulator prints exactly what the lab firmware prints (the firmware's real `printf` lines) and answers
+the firmware's commands, so the whole setup can be tried and demonstrated without hardware. Run it in a
 **second terminal**, in the `ecls-bench` folder, while ECLS-Remote runs in the first.
 
 **macOS / Linux:** the simulator makes its own fake USB port.
@@ -190,7 +190,7 @@ In ECLS-Remote, connect to the other end, **COM10**, at 115200.
 
 | Option | What it does |
 |---|---|
-| `--style lab` | Rui's firmware output and commands |
+| `--style lab` | The lab firmware output and commands |
 | `--unframed` | plain text lines, exactly as over USB today |
 | `--pty` / `--serial PORT` | be a USB serial port (macOS/Linux) / use this serial port (any OS) |
 | `--rate 30` | lines per second (default 10) |
@@ -211,6 +211,6 @@ Stop the simulator with Ctrl+C. Then **Forget** its link card if you don't want 
 | Start-up stops after `Blower M2 is set` | The SD-logging build without an SD card (section 3). Flash the `master` build, or insert a card. |
 | Sensor errors ending in `: 1` | That sensor doesn't answer on I2C: wiring, power, address (section 4). |
 | `Self Test: 0x…` not `0x0000` | The CO2 sensor's self-test flagged something. Look the bits up in the STC31 datasheet. |
-| Controls say "not reported" | Normal: her firmware only prints a target when it's changed. After the first **Set** it shows the value. |
+| Controls say "not reported" | Normal: the lab firmware only prints a target when it's changed. After the first **Set** it shows the value. |
 | Old or duplicate widgets | A link from earlier (another board, the simulator): **Links** > **Forget**. **Reset layout** returns to the automatic arrangement. |
 | Page says "ECLS-Remote has stopped" | The ECLS-Remote terminal was closed: start it again (section 2). |

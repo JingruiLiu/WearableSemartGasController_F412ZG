@@ -13,18 +13,24 @@
                           from it.
 
 The recorder lives on the server, where all data passes, so a recording keeps going even if
-the browser is closed. Files are flushed every second; a full disk stops the recording and
-says so, it never stops the data flow.
+the browser is closed, the device is unplugged (a gap, then it continues) or the page reloads.
+Every second the files are written through to the disk (fsync), so a crash or power cut loses at
+most the last second; session.json is refreshed every 10 s, and a recording left unfinished
+that way is finished at the next start (recover_unfinished: end time, samples_wide.csv).
+While recording, the computer is kept from going to sleep (awake.py). A full disk stops the
+recording and says so; it never stops the data flow.
 """
 
 import csv
 import json
+import os
 import re
 import time
 from datetime import datetime
 from pathlib import Path
 
 FLUSH_S = 1.0
+SESSION_EVERY_S = 10.0       # session.json (devices, sample count) refreshed this often
 NAME_RE = re.compile(r"[^A-Za-z0-9 _.-]+")
 
 
@@ -54,6 +60,7 @@ class Recording:
         self._term = csv.writer(self._term_f)
         self._term.writerow(["time", "t_ms", "t_s", "link", "direction", "kind", "level", "text"])
         self._last_flush = time.monotonic()
+        self._last_session = time.monotonic()
         self.write_session()
 
     # ------------------------------------------------------------------ write
@@ -88,10 +95,18 @@ class Recording:
 
     def _maybe_flush(self, force=False):
         if force or time.monotonic() - self._last_flush >= FLUSH_S:
-            self._samples_f.flush()
-            self._events_f.flush()
-            self._term_f.flush()
+            for f in (self._samples_f, self._events_f, self._term_f):
+                f.flush()
+                os.fsync(f.fileno())          # on the disk itself, not just in the OS's buffers
             self._last_flush = time.monotonic()
+
+    def tick(self):
+        """Called a few times a second by the Hub, data or not: nothing waits in memory for
+        long, even when the device has gone quiet."""
+        self._maybe_flush()
+        if time.monotonic() - self._last_session >= SESSION_EVERY_S:
+            self._last_session = time.monotonic()
+            self.write_session()
 
     def write_session(self, stopped_ms: int | None = None):
         info = {"name": self.name, "started": _iso(self.started_ms), "started_ms": self.started_ms,
@@ -100,9 +115,7 @@ class Recording:
                 "layout_key": self.layout_key, "layout": self.layout,
                 "files": {"samples": "samples.csv", "wide": "samples_wide.csv", "events": "events.csv",
                           "terminal": "terminal.csv"}}
-        tmp = self.dir / "session.json.tmp"
-        tmp.write_text(json.dumps(info, indent=1), encoding="utf-8")
-        tmp.replace(self.dir / "session.json")
+        _write_json(self.dir / "session.json", info)
 
     # ------------------------------------------------------------------- stop
     def stop(self):
@@ -136,6 +149,49 @@ def write_wide(folder: Path):
             w.writerow([row["time"], row["t_s"]] + [row.get(c, "") for c in columns])
 
 
+def _write_json(path: Path, info: dict):
+    """Written to a temporary file, then renamed: a crash never leaves half a session.json."""
+    tmp = path.with_suffix(".json.tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(json.dumps(info, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+
+
+def recover_unfinished(root: Path) -> list:
+    """Recordings that never got their Stop (ECLS-Remote crashed, the computer lost power):
+    give them an end time (their last sample) and samples_wide.csv, so they list and replay
+    like any other. Call only when nothing is recording. Returns the names recovered."""
+    done = []
+    if not root.is_dir():
+        return done
+    for d in root.iterdir():
+        try:
+            info = json.loads((d / "session.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if info.get("stopped_ms"):
+            continue
+        last, count = info["started_ms"], 0
+        try:
+            with (d / "samples.csv").open(newline="", encoding="utf-8") as f:
+                for r in csv.DictReader(f):
+                    count += 1
+                    last = max(last, int(r["t_ms"]))
+            write_wide(d)
+        except (OSError, ValueError, KeyError):
+            pass                              # a torn last line: keep what could be read
+        info.update(stopped_ms=last, stopped=_iso(last), samples=max(count, info.get("samples", 0)),
+                    recovered="not stopped normally (crash or power cut): finished at the next start")
+        try:
+            _write_json(d / "session.json", info)
+            done.append(info["name"])
+        except OSError:
+            pass
+    return done
+
+
 def list_recordings(root: Path) -> list:
     out = []
     if not root.is_dir():
@@ -148,7 +204,7 @@ def list_recordings(root: Path) -> list:
         end = info.get("stopped_ms") or int(time.time() * 1000)
         out.append({"name": info["name"], "started": info["started"], "done": bool(info.get("stopped_ms")),
                     "duration_s": round((end - info["started_ms"]) / 1000),
-                    "samples": info.get("samples", 0),
+                    "samples": info.get("samples", 0), "recovered": bool(info.get("recovered")),
                     "devices": [dv.get("name") or sid for sid, dv in info.get("devices", {}).items()],
                     "path": str(d.resolve())})
     return out

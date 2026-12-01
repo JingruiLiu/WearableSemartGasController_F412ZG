@@ -12,10 +12,10 @@ from ecls_remote.hub import Hub
 from ecls_remote.protocol import frame
 from ecls_remote.session import Session
 
-RUI = config.BUILTIN_DIR / "ecls_wearable.json"
+WEARABLE = config.BUILTIN_DIR / "ecls_wearable.json"
 
-# What Rui's main loop prints (firmware/lab_reference: co2.c, control.c, blowers.c).
-RUI_LINES = [
+# What the firmware's main loop prints (firmware/lab_reference: co2.c, control.c, blowers.c).
+LAB_LINES = [
     "Exhaust CO2: 5.200000 - Temperature: 25.100000",
     "[sweep_P = 0.120][sweep_I = 0.010][sweep_D = 0.000][sweep_E = 1.520] ",
     "[pidSweep = 4.000000] ",
@@ -42,14 +42,14 @@ def problems(data) -> list:
 
 
 class Parse(unittest.TestCase):
-    def test_rui_default_is_valid(self):
-        cfg = config.parse(RUI.read_text(), RUI.name, "built-in")
+    def test_lab_default_is_valid(self):
+        cfg = config.parse(WEARABLE.read_text(), WEARABLE.name, "built-in")
         self.assertEqual(cfg["name"], "ECLS wearable")
         ids = {c["id"] for c in cfg["channels"]}
         self.assertTrue({"current_flow", "flow_setpoint", "egco2", "target_egco2", "blower_m2_sweep"} <= ids)
         self.assertEqual([c["id"] for c in cfg["controls"]], ["TEGCO2", "MSWEEP", "AUTOSWEEP", "FLOWPID"])
         self.assertEqual(cfg["desc"]["items"]["flow_setpoint"]["kind"], "SP")
-        self.assertTrue(cfg["match_re"].search(RUI_LINES[7]))
+        self.assertTrue(cfg["match_re"].search(LAB_LINES[7]))
 
     def test_minimal_and_printed(self):
         cfg = config.parse(json.dumps({"name": "x", "channels": [{"printed": "Current Flow", "unit": "LPM"}]}))
@@ -105,8 +105,8 @@ FLOW_CTL = [{"id": "F", "kind": "SP", "label": "Flow", "min": 0, "max": 10, "com
 class Screen(unittest.TestCase):
     """The setup file's 'screen' (how the device is shown) and channel topics."""
 
-    def test_rui_has_topics_and_a_screen(self):
-        cfg = config.parse(RUI.read_text(), RUI.name, "built-in")
+    def test_lab_has_topics_and_a_screen(self):
+        cfg = config.parse(WEARABLE.read_text(), WEARABLE.name, "built-in")
         self.assertEqual(cfg["desc"]["items"]["egco2"]["topic"], "CO2")
         self.assertEqual([w["kind"] for w in cfg["screen"]["workspaces"]], ["dash", "dash", "graph"])
         self.assertIs(cfg["desc"]["screen"], cfg["screen"])          # the page gets it with the config
@@ -142,12 +142,12 @@ class InSession(unittest.TestCase):
         self.s = Session("serial:x", "serial", "USB", self.cfgs)
         self.s.attach(Conn())
 
-    def feed_rui(self):
-        for line in RUI_LINES:
+    def feed_lab(self):
+        for line in LAB_LINES:
             self.s.on_line(line)
 
-    def test_rui_output_gets_names_units_and_egco2(self):
-        self.feed_rui()
+    def test_lab_output_gets_names_units_and_egco2(self):
+        self.feed_lab()
         s = self.s
         self.assertEqual(s.profile["name"], "ECLS wearable")
         self.assertEqual(s.channels["current_flow"]["label"], "Sweep flow")
@@ -161,18 +161,18 @@ class InSession(unittest.TestCase):
         self.assertEqual(len(summary["controls"]), 4)
 
     def test_none_and_back(self):
-        self.feed_rui()
+        self.feed_lab()
         self.s.choose_config("none")
         self.assertIsNone(self.s.profile)
         self.assertEqual(self.s.controls(), [])
         self.assertEqual(self.s.channels["current_flow"]["label"], "Current Flow")   # its printed name again
         self.assertNotIn("egco2", self.s.channels)                                  # calculated: gone
-        self.feed_rui()
+        self.feed_lab()
         self.assertIsNone(self.s.profile)                                           # "none" sticks
         self.s.choose_config("ECLS wearable")
         self.assertEqual(self.s.channels["current_flow"]["label"], "Sweep flow")
         self.s.choose_config("auto")
-        self.feed_rui()
+        self.feed_lab()
         self.assertEqual(self.s.profile["name"], "ECLS wearable")
 
     def test_chosen_config_beats_descriptor_auto_does_not(self):
@@ -277,7 +277,7 @@ class Upload(unittest.TestCase):
         self.assertFalse(self.hub.config_delete("nonexistent")["ok"])
 
     def test_delete_override_goes_back_to_builtin(self):
-        edited = json.loads(RUI.read_text())
+        edited = json.loads(WEARABLE.read_text())
         edited["channels"][0]["label"] = "Flow (mine)"
         self.hub.config_upload("serial:x", "mine.json", json.dumps(edited))
         self.assertEqual(self.s.channels["current_flow"]["label"], "Flow (mine)")

@@ -11,13 +11,15 @@ would be wasteful, and the eye can't follow faster than ~10 updates a second any
 import asyncio
 import csv
 import json
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
 
 from . import __version__, config, controls
 from .layouts import LayoutStore
-from .recorder import Recording
+from .awake import keep_awake
+from .recorder import Recording, recover_unfinished
 from .settings import Settings, list_dir, make_dir, shortcuts
 from .session import Session, _public
 from .transports import serial_port
@@ -25,6 +27,9 @@ from .transports.tcp import TcpServer, local_ip
 
 FLUSH_S = 0.1           # batch terminal lines + values to the browser this often
 SUMMARY_S = 1.0         # resend link stats at least this often
+
+
+LOW_DISK_MB = 200           # warn while recording when less than this is left
 
 
 def _columns(points) -> list:
@@ -57,6 +62,11 @@ class Hub:
 
     # ------------------------------------------------------------- lifecycle
     async def start(self):
+        # Recordings that never got their Stop (crash, power cut) are finished first.
+        try:
+            self.recovered = recover_unfinished(self.rec_root)
+        except OSError:
+            self.recovered = []
         if self.tcp_port:
             s = self._session("tcp", "tcp", "Wi-Fi (ESP32)")
             self.tcp = TcpServer(s, self.tcp_port, allow=self._tcp_allowed)
@@ -102,7 +112,10 @@ class Hub:
         if not live:
             return
         for s in list(self.sessions.values()):
-            if s is not live[0] and not s.connected and (s.channels or s.controls()):
+            # Only links that were really connected at some point: a link that never connected
+            # (the idle Wi-Fi listener with a remembered setup file) has nothing to forget, and
+            # forgetting it would just recreate it, over and over.
+            if s is not live[0] and not s.connected and s.started_at is not None and (s.channels or s.controls()):
                 await self._forget(s.sid)
 
     def _session(self, sid, transport, label) -> Session:
@@ -178,12 +191,26 @@ class Hub:
         for sid, s in self.sessions.items():            # the starting states, so replay knows them
             for cid, v in s.states.items():
                 self.recording.add_state(sid, cid, v)
+        if not keep_awake(True):
+            await self.broadcast({"type": "notice", "text": "Recording. This computer may still go to "
+                                  "sleep on its own: check its power settings for long recordings."})
+        free = self._free_mb()
+        if free is not None and free < LOW_DISK_MB * 5:
+            await self.broadcast({"type": "notice", "text": f"Recording, but only {free:.0f} MB free "
+                                  f"on {self.rec_root}: it stops if the disk fills up."})
         await self.broadcast(self._rec_msg())
+
+    def _free_mb(self):
+        try:
+            return shutil.disk_usage(self.rec_root).free / 1e6
+        except OSError:
+            return None
 
     async def record_stop(self, error: str = ""):
         r, self.recording = self.recording, None
         if r is None:
             return
+        keep_awake(False)
         try:
             r.stop()
         except OSError as e:
@@ -209,11 +236,12 @@ class Hub:
     def _record(self, s, fresh_data, items):
         """Called from the pump with what is about to go to the browsers."""
         r = self.recording
+        r.tick()                                     # written through to disk every second
         if fresh_data:
             r.add_samples(s.sid, fresh_data)
         for it in items:
             r.add_line(s.sid, it)                                  # everything, in terminal.csv
-            if it["dir"] == "sys" or it["level"] in ("warn", "err"):
+            if it["dir"] == "sys" or it["level"] in ("warn", "err", "alarm"):
                 r.add_event(s.sid, it["level"] or "info", it["text"], it["t"])
             elif it["dir"] == "tx" and it.get("kind") != "hb":     # every command sent, typed ones too
                 r.add_event(s.sid, "sent", it["text"], it["t"])
@@ -345,6 +373,11 @@ class Hub:
         await self._send(ws, {"type": "hello", "version": __version__,
                               "tcp": {"port": self.tcp_port if self.tcp else None, "ip": local_ip()}})
         await self._send(ws, self._sessions_msg())
+        if getattr(self, "recovered", None):             # said once, to the first tab that opens
+            names, self.recovered = self.recovered, []
+            await self._send(ws, {"type": "notice", "text": f"Finished {len(names)} recording(s) that were not "
+                                  f"stopped normally (crash or power cut): {', '.join(names)}. Their data up to the "
+                                  "last second is kept."})
         for s in self.sessions.values():
             # The newest items are still in the outbox and reach this tab with the next
             # flush, so replay only the part of the history that was already sent.
@@ -380,6 +413,12 @@ class Hub:
             if self.recording and time.monotonic() - self.rec_msg_t >= 1.0:
                 self.rec_msg_t = time.monotonic()
                 await self.broadcast(self._rec_msg())    # sample count, once a second
+            if self.recording and time.monotonic() - getattr(self, "_disk_t", 0) >= 60:
+                self._disk_t = time.monotonic()          # once a minute: room left for the recording?
+                free = self._free_mb()
+                if free is not None and free < LOW_DISK_MB:
+                    await self.broadcast({"type": "notice", "text": f"Only {free:.0f} MB left on the "
+                                          f"recordings disk: the recording stops when it is full."})
             if self.armed_until and time.monotonic() >= self.armed_until:
                 self.armed_until = 0.0          # lock again by itself
             arm = self.armed_s()
@@ -418,7 +457,16 @@ class Hub:
             s = self.sessions.get(msg.get("sid"))
             text = str(msg.get("text", "")).strip()
             if s and text:
+                # A typed change (SET, DO, or a device's own [..] command) needs the controls
+                # unlocked, like the on-screen controls; typing it is its confirmation.
+                changes = text.split(",")[0].upper() in ("SET", "DO") or text.startswith("[")
+                if changes and not self.armed_s():
+                    await self._send(ws, {"type": "notice", "text": "Not sent: unlock the controls first "
+                                          "(Controls locked, top right). Typed changes need it too."})
+                    return
                 (s.send_raw if msg.get("raw") else s.send_command)(text)
+                if changes:
+                    self.armed_until = time.monotonic() + controls.ARM_S   # using it keeps it unlocked
         elif kind == "arm":
             self.armed_until = time.monotonic() + controls.ARM_S if msg.get("on") else 0.0
             await self.broadcast(self._arm_msg())
@@ -506,7 +554,11 @@ class Hub:
             if link:
                 link.close()
         elif kind == "forget":
-            await self._forget(str(msg.get("sid", "")))
+            await self._forget(str(msg.get("sid", "")), by_user=True)
+        elif kind == "ack_alarm":
+            s = self.sessions.get(msg.get("sid"))
+            if s:
+                s.acknowledge(str(msg.get("code", "")))
 
     def _control(self, msg: dict) -> dict:
         s = self.sessions.get(msg.get("sid"))
@@ -514,18 +566,24 @@ class Hub:
             return {"ok": False, "reason": "unknown link"}
         if not self.armed_s():
             return {"ok": False, "reason": "locked: press Arm first"}
-        result = s.apply_control(str(msg.get("id", "")), msg.get("value"), bool(msg.get("confirmed")))
+        result = s.apply_control(str(msg.get("id", "")), msg.get("value"), bool(msg.get("confirmed")),
+                                 bool(msg.get("override")))
         if result.get("ok"):
             self.armed_until = time.monotonic() + controls.ARM_S   # using it keeps it armed
         return result
 
-    async def _forget(self, sid: str):
+    async def _forget(self, sid: str, by_user: bool = False):
         """Forget a link that is no longer connected: its channels, controls and widgets go
         (what it already wrote to a recording stays there). A USB port comes back when it is
-        opened again; the Wi-Fi link gets a fresh, empty session and keeps listening."""
+        opened again; the Wi-Fi link gets a fresh, empty session and keeps listening.
+        by_user (the Forget button): its remembered setup file is forgotten too."""
         s = self.sessions.get(sid)
         if s is None or s.connected:
             return
+        if by_user and sid in (self.settings.get("device_configs") or {}):
+            chosen = dict(self.settings.get("device_configs"))
+            del chosen[sid]
+            self.settings.set("device_configs", chosen)
         link = self.serial_links.pop(sid, None)
         if link:
             link.close()

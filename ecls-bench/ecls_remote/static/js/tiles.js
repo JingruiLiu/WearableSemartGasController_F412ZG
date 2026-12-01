@@ -1,10 +1,23 @@
 // Value tile: the latest value of one channel, its target, and a bar showing where the value
 // sits in its range. One tile per channel; the workspace places them (M4).
 //
-// The bar needs a real range (min/max), which only a descriptor can give (M2): without one
-// the tile shows no bar rather than a misleading auto-scaled one.
+// The bar's scale (⚙ Range): Automatic (default: a range around the last minute of values,
+// steady unless the values leave it), Device (the setup file's / descriptor's min..max) or Fixed.
+
+import { autoScale } from "./layoutmodel.js";
+import { lowerBound } from "./store.js";
 
 const STALE_MS = 3000;
+const AUTO_WINDOW_MS = 60_000;      // automatic scales follow the last minute of values
+const AUTO_EVERY_MS = 1000;         // ... checked once a second
+
+// Recent values of a channel, for an automatic scale. Returns [lo, hi] or the current one.
+export function recentScale(store, ch, current) {
+  const s = store.get(ch.sid, ch.id);
+  if (!s || !s.t.length) return current;
+  const end = s.t[s.t.length - 1];
+  return autoScale(s.v.slice(lowerBound(s.t, end - AUTO_WINDOW_MS)), current);
+}
 
 export function fmt(v) {
   if (v === null || v === undefined || !Number.isFinite(v)) return "–";
@@ -13,7 +26,7 @@ export function fmt(v) {
 }
 
 export class Tile {
-  // entry: { key, ch, target }; compact: smaller number (diagnostics)
+  // entry: { key, ch, target, scale }; scale: { mode: "auto" } or { lo, hi }; compact: smaller number
   constructor(container, entry, color, store, { compact = false } = {}) {
     this.g = entry;
     this.store = store;
@@ -32,8 +45,11 @@ export class Tile {
     // Whether there is a target line and a range bar is known now, from the channel: show them
     // from the start (empty until values arrive) so the tile never changes size later. A tile
     // that grows shoves its neighbours around in the layout.
-    const m = entry.ch;
-    this.hasRange = Number.isFinite(m.min) && Number.isFinite(m.max) && m.max > m.min;
+    this.scale = entry.scale || { mode: "auto" };
+    this.auto = this.scale.mode === "auto";
+    this.range = this.auto ? null : [this.scale.lo, this.scale.hi];
+    this.autoAt = 0;
+    this.hasRange = true;                     // always a bar: automatic needs no range from the device
     tile.querySelector(".tile-target").hidden = !entry.target;
     tile.querySelector(".tile-bar").hidden = !this.hasRange;
     container.appendChild(tile);
@@ -62,8 +78,12 @@ export class Tile {
       this.targetNum.textContent = `${fmt(tv)}${this.g.target.unit ? " " + this.g.target.unit : ""}`;
     }
 
-    const lo = m.min, hi = m.max;
-    if (this.hasRange && last) {
+    if (this.auto && Date.now() - this.autoAt >= AUTO_EVERY_MS) {
+      this.autoAt = Date.now();
+      this.range = recentScale(this.store, m, this.range);
+    }
+    if (this.range && last) {
+      const [lo, hi] = this.range;
       const pos = (x) => `${Math.min(100, Math.max(0, ((x - lo) / (hi - lo)) * 100))}%`;
       this.bar.querySelector(".fill").style.width = pos(last.v);
       const mark = this.bar.querySelector(".mark");

@@ -21,7 +21,7 @@
 import { DRAG_TYPE, controlIcon, dragState } from "./channels.js";
 import { GraphView } from "./graphview.js";
 import {
-  COLS, MIN, ROW_PX, SIZES, STYLES, STYLE_NAMES, addLine, canAddLine, freshId, hasRange, newWidget, nextStyle,
+  COLS, MIN, ROW_PX, SIZES, STYLES, STYLE_NAMES, addLine, canAddLine, freshId, newWidget, nextStyle, niceRange,
   normalize, refsOn, removeLine, setRole, suggestSpot, topics,
 } from "./layoutmodel.js";
 import { fmt } from "./tiles.js";
@@ -62,7 +62,8 @@ export class Workspace {
     this.undoStack = [];
     this.redoStack = [];
     this.holder = el("div");      // widgets not on the active tab wait here, unattached
-    this.replay = null;           // { layout } while replaying: that layout, read-only, never saved
+    this.replay = null;           // { layout, original } while replaying: editable for this viewing
+                                  // only (Edit layout works), never saved; leaving replay forgets it
     this.pendingSpot = null;      // { x, y, w, h }: where the next added widget goes (clicked empty space)
     this.grid = GridStack.init({
       column: COLS, cellHeight: ROW_PX, margin: 4, float: false, staticGrid: true, animate: false,
@@ -92,7 +93,7 @@ export class Workspace {
       this.wasNarrow = this.narrow();
       if (this.narrow() && this.editing) this.setEditing(false);
       if (this.layout) this.render();
-      this.els.edit.hidden = this.narrow() || !!this.replay;
+      this.els.edit.hidden = this.narrow();
     });
     els.edit.hidden = this.narrow();
     els.edit.addEventListener("click", () => this.setEditing(!this.editing));
@@ -116,7 +117,12 @@ export class Workspace {
     // Editing: hovering over empty space shows where a widget would go (snapped to the grid);
     // a click there opens the "Add here" list.
     els.grid.addEventListener("mousemove", (e) => {
-      if (!this.editing || this.addPop || e.buttons || e.target.closest(".grid-stack-item, .new-spot")) return;
+      if (!this.editing || this.addPop || e.buttons) return;
+      if (e.target.closest(".grid-stack-item")) {          // over a widget: no suggested space
+        if (this.pendingSpot) { this.pendingSpot = null; this.spot.remove(); }
+        return;
+      }
+      if (e.target.closest(".new-spot")) return;
       const c = this.cellAt(e), s = this.pendingSpot;
       if (!s || c.y < s.y || c.y >= s.y + s.h || c.x < s.x || c.x >= s.x + s.w) this.suggestAt(c);
     });
@@ -133,7 +139,7 @@ export class Workspace {
     els.grid.addEventListener("click", (e) => {
       const sw = e.target.closest(".swatch");
       const item = sw && e.target.closest(".grid-stack-item");
-      if (!item || this.replay) return;
+      if (!item) return;
       e.stopPropagation();
       this.openColors(item.dataset.wid, sw);
     });
@@ -177,9 +183,11 @@ export class Workspace {
 
   setReplay(on, layout = null) {
     if (this.editing) this.setEditing(false);
-    this.replay = on ? { layout } : null;
+    this.replay = on ? { layout, original: layout } : null;
     this.key = null;
-    this.els.edit.hidden = on || this.narrow();
+    this.undoStack = [];
+    this.redoStack = [];
+    this.els.edit.hidden = this.narrow();
   }
 
   // From the server: the saved layout for a key (null = none: use the device's default).
@@ -320,9 +328,9 @@ export class Workspace {
     const graph = ws.kind === "graph";
     this.hooks.channels.setContext({
       graphOnly: graph,
-      canAdd: !this.replay && (graph || this.editing),
+      canAdd: graph || this.editing,
       onScreen: refsOn(ws),
-      hint: this.replay ? "Showing a recording." :
+      hint: this.replay && !this.editing ? "Showing a recording: Edit layout changes this view only (not saved)." :
         graph ? "Press + or drag a channel onto the graph. Any unit: each gets its own axis." :
         this.editing ? "Drag onto empty space for a new widget, or onto a plot to add a line (same unit). + adds a widget." :
         "Live values. To add widgets or graph tabs, press Edit layout.",
@@ -374,9 +382,9 @@ export class Workspace {
         this.render();
         if (this.saved && !this.replay) this.scheduleSave();
       });
-      t.addEventListener("dblclick", () => { if (!this.replay && this.editing) this.rename(w); });
+      t.addEventListener("dblclick", () => { if (this.editing) this.rename(w); });
       tabs.append(t);
-      const deletable = !this.replay && all.length > 1 && this.editing;
+      const deletable = all.length > 1 && this.editing;
       if (deletable) {
         const x = el("button", "ws-del", "×");
         x.type = "button";
@@ -484,7 +492,7 @@ export class Workspace {
   // + in the channel panel, the add popup, or a drop: onto a graph tab, or a new widget on a
   // dashboard tab (in the suggested space if there is one).
   addChannel(ref) {
-    if (!this.catalog || this.replay) return;
+    if (!this.catalog) return;
     const ws = this.active();
     const ch = this.catalog.channels.get(ref), ctl = this.catalog.controls.get(ref);
     if (ws.kind === "graph") {
@@ -554,14 +562,28 @@ export class Workspace {
   // Double-click: the next style. The widget keeps its size and place (nothing else moves);
   // its content fits itself to the box.
   cycle(iid) {
-    if (this.replay || !this.catalog) return;
+    if (!this.catalog) return;
     const e = this.entry(iid);
     if (!e || e.show === "control") return;
-    let next = nextStyle(e, this.catalog);
-    // A gauge needs some height to be readable: in a short box, skip it.
-    if (next === "gauge" && (e.h || SIZES[e.show][1]) < 4) next = nextStyle({ ...e, show: "gauge" }, this.catalog);
+    // plot -> tile -> gauge -> plot. A gauge needs some height to be readable: in a short box
+    // it's skipped. A channel without a range gets one from its recent values (⚙ to change).
+    const order = ["plot", "tile", "gauge"];
+    let next = order[(order.indexOf(e.show) + 1) % 3];
+    if (next === "gauge" && (e.h || SIZES[e.show][1]) < 4) next = "plot";
     if (next === e.show) return;
-    this.edit((l) => { this.entry(iid, l).show = next; });
+    this.edit((l) => {
+      const x = this.entry(iid, l);
+      x.show = next;
+    });
+  }
+
+  // A range for a channel that has none (a gauge needs a scale): round numbers around the
+  // values of the last two minutes.
+  recentRange(entry) {
+    const c = this.catalog.channels.get(entry.lines[0]);
+    const s = c && this.hooks.store().get(c.sid, c.id);
+    const since = Date.now() - 120_000;
+    return niceRange(s ? s.v.filter((_, i) => s.t[i] >= since) : []);
   }
 
   // ------------------------------------------------------------- widget settings (⚙)
@@ -588,8 +610,9 @@ export class Workspace {
       for (const s of STYLES) {
         const b = el("button", e.show === s ? "on" : "", STYLE_NAMES[s]);
         b.type = "button";
-        if (s === "gauge" && !hasRange(first)) { b.disabled = true; b.title = "Needs a min and max"; }
-        b.addEventListener("click", () => this.settingsEdit(iid, (x) => { x.show = s; }));
+        b.addEventListener("click", () => this.settingsEdit(iid, (x) => {
+          x.show = s;
+        }));
         seg.append(b);
       }
       pop.append(seg, el("p", "hint", "Or double-click the widget."));
@@ -652,22 +675,28 @@ export class Workspace {
         pop.append(add, el("p", "hint", "Other units can share a plot on a graph tab (Edit layout > + Graph)."));
       }
 
-      // Range: a plot's y axis (automatic or fixed), a tile's bar and a gauge's scale.
+      // Range: a plot's y axis, a tile's bar and a gauge's scale. Automatic (default) follows the
+      // values; Device = the device's / setup file's range (if it gives one); Fixed = typed in.
       const [lo0, hi0] = [first?.min, first?.max];
+      const hasDevice = Number.isFinite(lo0) && Number.isFinite(hi0) && hi0 > lo0;
       pop.append(el("div", "w-pop-label", e.show === "plot" ? "Y axis" : "Range"));
-      const auto = !e.range;
+      const mode = Array.isArray(e.range) ? "fixed" : e.range === "device" && hasDevice ? "device" : "auto";
       const rseg = el("div", "segments");
-      for (const [value, label] of [["auto", e.show === "plot" ? "Automatic" : "From the device"], ["fixed", "Fixed"]]) {
-        const b = el("button", (value === "auto") === auto ? "on" : "", label);
+      const modes = [["auto", "Automatic"], ...(hasDevice ? [["device", "Device"]] : []), ["fixed", "Fixed"]];
+      for (const [value, label] of modes) {
+        const b = el("button", value === mode ? "on" : "", label);
         b.type = "button";
+        if (value === "device") b.title = `The device's range: ${fmt(lo0)} to ${fmt(hi0)}${first.unit ? " " + first.unit : ""}`;
+        if (value === "auto") b.title = "Follows the values (the last minute)";
         b.addEventListener("click", () => this.settingsEdit(iid, (x) => {
           if (value === "auto") delete x.range;
-          else x.range = [Number.isFinite(lo0) ? lo0 : 0, Number.isFinite(hi0) ? hi0 : 100];
+          else if (value === "device") x.range = "device";
+          else x.range = hasDevice ? [lo0, hi0] : this.recentRange(x);   // start from something sensible
         }));
         rseg.append(b);
       }
       pop.append(rseg);
-      if (!auto) {
+      if (mode === "fixed") {
         const row = el("div", "w-range");
         const mk = (i, label) => {
           const inp = el("input");
@@ -819,7 +848,7 @@ export class Workspace {
 
   // ------------------------------------------------------------- editing
   setEditing(on) {
-    if (on && (this.narrow() || this.replay)) return;   // needs the full-width grid; not in replay
+    if (on && this.narrow()) return;                    // needs the full-width grid
     this.editing = on;
     document.body.classList.toggle("editing-layout", on);
     this.els.edit.textContent = on ? "Done" : "Edit layout";
@@ -866,7 +895,6 @@ export class Workspace {
   }
 
   edit(fn) {                             // every change goes through here: undoable, then saved
-    if (this.replay) return;
     this.pushUndo();
     this.layout = clone(this.layout);
     fn(this.layout);
@@ -917,11 +945,18 @@ export class Workspace {
   }
 
   async reset() {
-    const ok = await this.hooks.confirm("Reset the layout?",
-      "Back to this device's default screen (from its setup file, or the automatic one). Undo brings yours back.", "Reset");
+    const ok = await this.hooks.confirm("Reset the layout?", this.replay
+      ? "Back to the screen this recording was made with. Undo brings your changes back."
+      : "Back to this device's default screen (from its setup file, or the automatic one). Undo brings yours back.", "Reset");
     if (!ok) return;
     clearTimeout(this.saveTimer);        // a save still waiting must not bring it back
     this.pushUndo();
+    if (this.replay) {                   // replay: back to the screen the recording was made with
+      this.layout = normalize(this.replay.original) || this.defaults();
+      this.replay.layout = this.layout;
+      this.render();
+      return;
+    }
     this.layout = this.defaults();
     this.saved = false;
     this.render();
@@ -947,7 +982,10 @@ export class Workspace {
   }
 
   scheduleSave() {
-    if (this.replay) return;
+    if (this.replay) {                   // replay: kept for this viewing only, never saved
+      this.replay.layout = this.layout;
+      return;
+    }
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       if (this.key && this.saved) this.send({ type: "layout_save", key: this.key, layout: this.layout });

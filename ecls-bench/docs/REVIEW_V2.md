@@ -21,7 +21,7 @@ From `ecls-bench/`, each in its own terminal:
 .venv/bin/python -m ecls_remote.sim --style lab --unframed --pty --rate 20
 ```
 
-The second pretends to be Rui's firmware on USB: open its `/dev/ttys…` port in **Links**.
+The second pretends to be the lab firmware on USB: open its `/dev/ttys…` port in **Links**.
 On the Windows lab PC use `--serial COM11` with a com0com pair instead of `--pty`
 (docs/USB_SETUP.md, section 7). Where it says "real board", use the Nucleo over USB.
 
@@ -46,10 +46,10 @@ I feel like I want to create almost like an app extension that I can just click 
 - [ ] **Header**: version, device chip (receiving / quiet / offline), Server dot, Record,
   Controls locked, Help, theme, Quit.
 - [ ] **Dark and light theme**: readable from a distance? Colours of plots in both themes.
-- [ ] **Universal use**: would this work for a lab device other than Rui's firmware? What's missing?
+- [ ] **Universal use**: would this work for a lab device other than the lab firmware? What's missing?
 
 **Notes:**
-It looks nice. It does look like one consistent tool. Let's remove the "Rui's ECLS firmware" label from around the platform wherever possible, it should not be Rui's platform. If there's any way to make the dark/light mode transition feel a bit more smooth, then plaease do that. I feel like it should be a bit simpler to change the config from the platform itself. Like, changing the ranges of the plots/gauges and things. 
+It looks nice. It does look like one consistent tool. Let's remove the "the ECLS lab firmware" label from around the platform wherever possible, it should not be the original platform. If there's any way to make the dark/light mode transition feel a bit more smooth, then plaease do that. I feel like it should be a bit simpler to change the config from the platform itself. Like, changing the ranges of the plots/gauges and things. 
 
 ## 3. Connecting a device (drawer > Links)
 
@@ -78,7 +78,7 @@ The sections are fine, but since this is a universal device, we need to establis
 
 ## 5. Dashboard widgets
 
-- [ ] **Default Main tab** from Rui's file: the right things, the right sizes? What would you put there?
+- [ ] **Default Main tab** from the setup file: the right things, the right sizes? What would you put there?
 - [ ] **Control tab**: PID gains control, PID-term plots, tiles.
 - [ ] **Plots**: lines, dashed target, legend values, hover readout, dots on samples when zoomed in,
   fps / points counter.
@@ -149,7 +149,7 @@ When I zoom in enough, the plot disappears. I get that its because the plots are
 - [ ] **tEGCO2 / Manual sweep**: slider, number box, Set; "not reported" / "last sent"; the
   "confirmed" message (clears after 3 s); a refused value.
 - [ ] **Big change** confirmation ("Confirm change by over 20%?"); **Sweep back to AUTO**; **Flow PID gains**.
-- [ ] **Limits**: tEGCO2 20–60 and PID gains are placeholders until Rui confirms. Real values?
+- [ ] **Limits**: tEGCO2 20–60 and PID gains are placeholders until the firmware author confirms. Real values?
 - [ ] Command markers on plots; the **Commands** tab; `logs/commands-<date>.csv`.
 
 **Notes:**
@@ -203,7 +203,7 @@ Not tested
 
 ## 15. On the real board
 
-- [ ] Rui's firmware over USB: start-up lines (press RESET), data every ~0.5–1 s, plots fill.
+- [ ] the lab firmware over USB: start-up lines (press RESET), data every ~0.5–1 s, plots fill.
 - [ ] Sensors on I2C2 (flow, SHT4x, CO2): values plausible (room air CO2 ≈ 0.04 %).
 - [ ] A control round trip on the board (`[SetEGCO2]40` → "confirmed").
 - [ ] A short real recording, opened in Excel.
@@ -216,8 +216,8 @@ Not tested yet
 ## Known open points (not part of the review, for context)
 
 - Wi-Fi (ESP32) link: written and host-tested, not yet run on the board (README, "Wi-Fi: what's left").
-- Control limits for tEGCO2 and PID gains are placeholders until Rui confirms them.
-- Rui's newer SD-logging firmware stopped after `Blower M2 is set`; its source isn't on GitHub.
+- Control limits for tEGCO2 and PID gains are placeholders until the firmware author confirms them.
+- The newer SD-logging lab firmware stopped after `Blower M2 is set`; its source isn't on GitHub.
   The board currently runs the `master` build.
 - Not yet tried with a real mouse: resizing from the top/left edges and drag-and-drop of channels.
 - Windows simulation with com0com (`--serial COM11`) is untested on Windows.

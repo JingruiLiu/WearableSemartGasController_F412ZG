@@ -67,6 +67,10 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
     async def test_phase5_device_over_tcp(self):
         self.sim("--rate", "20")
         await self.wait_for(lambda m: m["type"] == "samples" and "FLOW" in m["data"])
+        # A typed change needs the controls unlocked, like the on-screen controls.
+        await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,FLOW,4500"})
+        await self.wait_for(lambda m: m["type"] == "notice" and "unlock the controls" in m["text"])
+        await self.ws.send_json({"type": "arm", "on": True})
         await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,FLOW,4500"})
         await self.wait_for(self.term_has("tcp", "(SET,FLOW,4500) FLOW=4500"))
         await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,FLOW,99999"})
@@ -86,6 +90,7 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d["name"], "ECLS bench")
         self.assertEqual(s["channels"]["EGCO2"]["unit"], "mmHg")
         self.assertEqual(d["items"]["BLOWER1"]["options"], ["idle", "ready", "run"])
+        await self.ws.send_json({"type": "arm", "on": True})
         await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,TEGCO2,42.153"})
         await self.wait_for(self.term_has("tcp", "TEGCO2=42.2"))      # device snaps to its 0.1 step
         await self.ws.send_json({"type": "send", "sid": "tcp", "text": "SET,BLOWER1,idle"})
@@ -133,10 +138,11 @@ class EndToEnd(unittest.IsolatedAsyncioTestCase):
         await self.ws.send_json({"type": "serial_open", "port": port, "baud": 115200})
         sid = f"serial:{port}"
         await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "exhaust_co2" in m["data"])
-        # The default config recognised her output: EGCO2 in mmHg is calculated from the vol%.
+        # The default config recognised the firmware's output: EGCO2 in mmHg is calculated from the vol%.
         await self.wait_for(lambda m: m["type"] == "samples" and m["sid"] == sid and "egco2" in m["data"])
+        await self.ws.send_json({"type": "arm", "on": True})
         await self.ws.send_json({"type": "send", "sid": sid, "text": "[SetEGCO2]42", "raw": True})
-        await self.wait_for(self.term_has(sid, "Target EGCO2 = 42.000 mmHg"))   # Rui's reply text
+        await self.wait_for(self.term_has(sid, "Target EGCO2 = 42.000 mmHg"))   # the firmware's reply text
         await self.ws.send_json({"type": "serial_close", "sid": sid})
         await self.wait_for(lambda m: m["type"] == "sessions" and
                             any(s["sid"] == sid and not s["connected"] for s in m["list"]))

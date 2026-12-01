@@ -11,6 +11,8 @@ commands; the long-term goal is a universal, self-describing lab data platform
   unless I ask. Respect CubeMX `USER CODE BEGIN/END` markers.
 - For the PC platform (Python/JS): you build each milestone, explain it, I test and review.
 - Ask before big design changes; the descriptor protocol is hard to change later.
+- In project files, don't name the lab firmware's author or use gendered pronouns for them: say
+  "the lab firmware", "the original code", "the firmware author" (user request, 2026-12-01).
 
 ## Hardware
 - Nucleo-F412ZG (STM32F412ZG). USART3 = ST-LINK virtual COM (debug, 115200).
@@ -34,29 +36,29 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish); README.md = user guide
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (v1, filled in); v2.0 full-platform
   review: docs/REVIEW_V2.md (user fills it in, then says "read the v2 review"). Control "confirmed" messages clear after 3 s (user request); refusals stay.
-  Rui profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with Rui; sweep
-  0.7-20 is from her control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
+  Lab firmware profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with the firmware author; sweep
+  0.7-20 is from the original control.h. Next: user's UI review (docs/UI_REVIEW.md), then M8 polish. Code: ecls_remote/
 - Firmware: the repo copy firmware/tcp_ex1/main.c does NOT contain Phase 5 yet; the M2 snippets
   (firmware/descriptor/) build on Phase 5. Integrating both on the board is still to do, with me.
-- Rui's firmware + Wi-Fi (2026-10-19): firmware/rui_link/rui_link_snippets.c, guide
-  docs/RUI_INTEGRATION.md. Decided: paste into her main.c (USER CODE sections), keep the link
+- The lab firmware + Wi-Fi (2026-10-19): firmware/lab_link/lab_link_snippets.c, guide
+  docs/LAB_FIRMWARE_WIFI.md. Decided: paste into the firmware's main.c (USER CODE sections), keep the link
   alive by overriding the weak HAL_Delay, printf -> framed L records, Wi-Fi commands "[...]"
-  injected into her usart.c parser, no descriptor. Host-tested (tests/test_rui_link.py), not on
+  injected into the firmware's usart.c parser, no descriptor. Host-tested (tests/test_lab_link.py), not on
   hardware yet. Duplicate fix: firmware keeps the last 4 replies, PING not cached, older seq ->
   NAK STALE (applied to phase5_snippets.c and the simulator too).
 - Device configs (2026-10-29, not committed yet): JSON file on the PC instead of a descriptor in
   firmware (docs/CONFIG.md, ecls_remote/config.py). Replaced the old profiles/ dir: built-ins in
-  ecls_remote/configs/ (rui_ecls.json = default: channels/units/groups/gauge + the 4 controls, EGCO2
+  ecls_remote/configs/ (ecls_wearable.json = default: channels/units/groups/gauge + the 4 controls, EGCO2
   mmHg calculated from Exhaust CO2 vol% x 7.6), uploads saved in configs/. Links > Device config:
   Automatic / by name (beats a descriptor) / None, Upload, Download, Delete (uploaded only; links
-  fall back to the same-name built-in, else Automatic); choice remembered per link in settings. Simulator --style lab now prints Rui's real printf lines.
-- 2026-11-19 (not committed): first USB test on the real board works (link OK; Rui's newer SD-logging
+  fall back to the same-name built-in, else Automatic); choice remembered per link in settings. Simulator --style lab now prints the lab firmware's real printf lines.
+- 2026-11-19 (not committed): first USB test on the real board works (link OK; the newer SD-logging lab
   firmware hung after "Blower M2 is set"; board reflashed with origin/master build, newer source not on
   GitHub). UI fixes: narrow plots drop legend/stats (container queries); compat ignores id/serial/version
-  labels; kp/ki/kd hidden in rui_ecls.json; "Forget" button for offline links (hub._forget, tcp gets a
+  labels; kp/ki/kd hidden in the default config; "Forget" button for offline links (hub._forget, tcp gets a
   fresh session); default layout: no tile for a value already in a plot, Control tab plots only
   multi-line groups. tEGCO2 control stays on Main (user decision). Tests use make_app(data_dir=tmp).
 - 2026-11-23 (not committed): display redesign (user decisions: Synex-style channel panel that
@@ -89,7 +91,41 @@ commands; the long-term goal is a universal, self-describing lab data platform
   app window (Chrome/Edge --app, --tab for a tab), already-running -> just opens; PWA manifest + icons.
   Universal protocol: docs/PROTOCOL.md v2 DRAFT, decisions D1 always framed, D2 SEC record, D3 keep
   compat fallback, D4 add alarm level (+ E,clear). NOT BUILT YET: next = PC side (SEC/ACT/DO/E/alarm
-  banner), C reference snippets, conformance checker, port Rui's firmware.
+  banner), C reference snippets, conformance checker, port the lab firmware.
+- 2026-12-01 (not committed): PROTOCOL V2 BUILT (docs/PROTOCOL.md, decisions D1-D6). Not yet on hardware.
+  PC: D,SEC (-> topic/order), D,ACT + DO (role field), hard limits + OVERRIDE (SP fields after hint,
+  ACT param :hmin:hmax; PC asks "Override" confirm, sends ,OVERRIDE), "<act>_<param>" CH prefills
+  action fields, E events + alarm bar w/ Acknowledge (session.alarms, hub ack_alarm), readable
+  terminal (item["pretty"], "show raw" switch; terminal.csv stays raw), checker
+  `python -m ecls_remote.check --port/--tcp/--sim/--exec [--write]`, sim --style wearable [--fault noflow]
+  (same table as the firmware; a test enforces it). Tests: tests/test_protocol_v2.py,
+  tests/test_ecls_link.py (compiles firmware ecls_device.c + ecls_link.c with tests/fw_host stand-ins,
+  runs checker + Session, checks each command calls the original setter like the old command).
+  C library: firmware/ecls_link/ (reference; copied into firmware/ecls_wearable/Core, a test checks
+  the copies are identical).
+  Firmware: firmware/ecls_wearable/ = the lab firmware's master 1f45f13 minus SD logging, + protocol v2 on USART3,
+  the firmware's USART1 tools removed (option C), ecls_poll once per loop, the original control code unchanged (only
+  "ECLS-Remote: report" lines in control.c/co2.c). All changes listed in
+  firmware/ecls_wearable/ECLS_REMOTE_CHANGES.md (for the firmware author). Builds with CubeIDE's arm-none-eabi-gcc
+  (63.6 KB); NOT flashed yet. User decisions: tEGCO2 SET also switches to auto; flow PID gains
+  reported, NOT settable (user said no FLOWPID action); overrides need a confirm; sanity hard limits
+  (tEGCO2 0-100, gains Kp 0-100 / Ki 0-0.1 / Kd 0-100, manual sweep none) = my choice, user didn't
+  answer that question. Placeholders for the firmware author: tEGCO2 20-60, sweep gain limits.
+  Tell the firmware author: flow_I winds up when flow reads 0 without an error; Get_Flow(0) in main loop writes to
+  address 0 and prints the unlabelled flow that glues onto the next line.
+  FLASHED 2026-12-01 (STM32_Programmer_CLI from CubeIDE; backup of the old flash in
+  firmware/backups/board-before-v2-2026-12-01.bin, not in git); checker on the board: CONFORMS (read-only
+  checks). Board shows NO_FLOW alarm (PWM 1000, flow 0) = the bench flow problem.
+- 2026-12-01 round after flashing (not committed): forget loop fixed (idle Wi-Fi session with a remembered
+  setup file was forgotten+recreated every 0.1 s: _forget_leftovers only for links that ever connected;
+  never-connected links show no controls/chips; Forget button also clears the remembered setup file);
+  acknowledged alarms leave the bar (chip next to the device while still active); ranges Automatic by
+  default for plots/tiles/gauges (entry.range absent=auto, "device", [lo,hi]=fixed; autoScale in
+  layoutmodel.js, last 60 s, steady); hover suggestion hides over widgets; Edit layout in replay (this
+  viewing only, never saved, Reset = recording's layout); recordings: fsync every second, session.json
+  every 10 s, recover_unfinished() at start (marked recovered), keep_awake while recording (awake.py:
+  caffeinate / SetThreadExecutionState), low-disk warnings; typed SET/DO/[..] need controls unlocked;
+  Help section 7 = terminal commands.
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)
@@ -98,7 +134,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   (HAL_Delay), so the link state machine likely needs a timer/SysTick tick (discuss first).
 
 ## Reference
-- firmware/lab_reference/: the lab's ECLS firmware (author: Rui / jingruil, a teammate; Rui is she/her), source
+- firmware/lab_reference/: the lab's ECLS firmware (written by a lab teammate), source
   copied 2026-10-19 from origin/master (Core/Inc, Core/Src, STC_DEVICE, .ioc; build output and ST
   drivers left out). Read-only reference. Commands arrive on USART3 (ReceiveToIdle interrupt,
   parsed in usart.c Uart_ProcessCommand): `[SetSweep]<f>`, `[SetEGCO2]<f>`, `[PID]<Kp> <Ki> <Kd>`,

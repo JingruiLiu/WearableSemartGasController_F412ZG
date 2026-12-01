@@ -240,6 +240,67 @@ link.on("samples", (msg) => liveStore.add(msg.sid, msg.data));
 link.on("forgotten", (msg) => liveStore.forget(msg.sid));
 link.on("notice", (msg) => toast(msg.text));
 
+// A connected device that sends values but that no setup file matched (and that doesn't describe
+// itself): ECLS-Remote only knows the names it prints, so there are no controls, units or ranges.
+// Say so, and offer the place to pick its setup file.
+const dismissedBanner = new Set();
+function syncDeviceBanner() {
+  const s = mode === "live" && sessions.find((x) => x.connected && Object.keys(x.channels).length);
+  const unknown = s && !s.config && s.desc_state !== "ok" && !dismissedBanner.has(s.sid);
+  $("device-banner").hidden = !unknown;
+  if (!unknown) return;
+  $("device-banner").dataset.sid = s.sid;
+  $("db-text").textContent = `${s.label}: no setup file matched this device, so ECLS-Remote doesn't know its controls, ` +
+    "units or ranges (values are named from the text it prints). If it is a known device, pick its setup file.";
+}
+$("db-choose").addEventListener("click", () => {
+  drawerState.tab = "links";
+  drawerState.open = true;
+  applyDrawer();
+  const sel = $("cfg-sid");
+  if ([...sel.options].some((o) => o.value === $("device-banner").dataset.sid)) {
+    sel.value = $("device-banner").dataset.sid;
+    sel.dispatchEvent(new Event("change"));
+  }
+  $("cfg-choice").focus();
+});
+$("db-dismiss").addEventListener("click", () => { dismissedBanner.add($("device-banner").dataset.sid); syncDeviceBanner(); });
+
+// Alarms the device raised (E,alarm, protocol v2): a red bar across the top of every view that
+// stays until someone presses Acknowledge, also after the device says the condition is over
+// ("cleared"), so an alarm that came and went is never missed. Acknowledged, it leaves the bar;
+// while the device still reports it, a small chip next to the device name says so.
+function syncAlarms() {
+  const bar = $("alarm-bar");
+  const rows = [];
+  for (const s of sessions) for (const a of s.alarms || []) if (!a.acked_at) rows.push({ s, a });
+  bar.hidden = !rows.length;
+  bar.replaceChildren();
+  rows.sort((x, y) => (!!x.a.acked_at - !!y.a.acked_at) || (y.a.since - x.a.since));
+  for (const { s, a } of rows) {
+    const row = document.createElement("div");
+    row.className = `alarm-row${a.acked_at ? " acked" : ""}${a.active ? "" : " cleared"}`;
+    const when = new Date(a.since).toLocaleTimeString();
+    const state = !a.active ? `cleared ${new Date(a.cleared_at).toLocaleTimeString()}`
+      : a.acked_at ? `acknowledged ${new Date(a.acked_at).toLocaleTimeString()}, still active` : "active";
+    const txt = document.createElement("span");
+    txt.innerHTML = "<b></b> <span></span> <small></small>";
+    txt.querySelector("b").textContent = `ALARM ${a.code}`;
+    txt.querySelector("span").textContent = a.text && a.text !== a.code ? a.text : "";
+    txt.querySelector("small").textContent = `${s.label} · since ${when} · ${state}`;
+    row.append(txt);
+    if (!a.acked_at) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn";
+      b.textContent = "Acknowledge";
+      b.addEventListener("click", () => link.send({ type: "ack_alarm", sid: s.sid, code: a.code }));
+      row.append(b);
+    }
+    bar.append(row);
+  }
+}
+
 async function forgetLink(sid, label) {
   const ok = await confirmDialog(`Forget ${label}?`,
     "Its widgets and live data leave the screen (recordings keep it). It comes back when it connects again.", "Forget");
@@ -253,6 +314,8 @@ function shortName(sid) {
 
 link.on("sessions", (msg) => {
   sessions = msg.list;
+  syncDeviceBanner();
+  syncAlarms();
   if (mode === "live") showLiveSessions();
   renderLinks($("links"), sessions, tcp, (sid) => link.send({ type: "serial_close", sid }), forgetLink);
   configs.setSessions(sessions);
@@ -280,11 +343,16 @@ function renderDevices() {
     chips.push(["replay", `Replay: ${recording.replay?.info.name ?? ""}`, "Showing a recording; live data continues in the background"]);
   } else {
     for (const s of sessions) {
-      if (!s.connected && !Object.keys(s.channels).length) continue;          // never used
+      if (!s.connected && (!Object.keys(s.channels).length || !s.started_at)) continue;   // never used
       const idle = s.stats.idle_s;
       const [state, what] = !s.connected ? ["off", "offline"]
         : idle === null || idle > 3 ? ["quiet", "connected, no data"] : ["on", "receiving"];
       chips.push([state, `${deviceName(s)}: ${what}`, s.connected ? `${s.label}, last data ${idle ?? "–"} s ago` : `${s.label} is not connected`]);
+      // Acknowledged alarms the device still reports: off the red bar, but not out of sight.
+      for (const a of (s.alarms || []).filter((x) => x.acked_at && x.active)) {
+        chips.push(["alarm", `${a.code} (acknowledged)`, `${a.text}: still reported by the device; acknowledged ` +
+          `${new Date(a.acked_at).toLocaleTimeString()}. It comes back on the red bar if it clears and happens again.`]);
+      }
     }
   }
   if (!chips.length) chips.push(["none", "No device connected", "Connect one in the Links tab (bottom), or let the ESP32 dial in"]);
@@ -385,6 +453,12 @@ $("serial-form").addEventListener("submit", (e) => {
 // -------------------------------------------------------------- terminal
 $("show-T").addEventListener("change", (e) => term.show("T", e.target.checked));
 $("show-hb").addEventListener("change", (e) => term.show("hb", e.target.checked));
+try { $("show-raw").checked = localStorage.getItem("ecls-term-raw") === "1"; } catch { /* storage blocked */ }
+term.showRaw($("show-raw").checked);
+$("show-raw").addEventListener("change", (e) => {
+  term.showRaw(e.target.checked);
+  try { localStorage.setItem("ecls-term-raw", e.target.checked ? "1" : "0"); } catch { /* storage blocked */ }
+});
 $("term-filter-sid").addEventListener("change", (e) => term.filterSid(e.target.value));
 $("term-clear").addEventListener("click", () => term.clear());
 

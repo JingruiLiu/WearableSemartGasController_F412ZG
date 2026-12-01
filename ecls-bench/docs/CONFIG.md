@@ -11,7 +11,7 @@ says what a [descriptor](DESCRIPTOR.md) would say, **without changing the firmwa
 | Needs | framed link (Phase 5) | any link, plain printf is fine |
 | Controls send | `SET,<id>,<value>` | the device's own command text (`[SetEGCO2]42`) |
 
-The default is **`ecls_remote/configs/ecls_wearable.json`**, for Rui's ECLS firmware.
+The default is **`ecls_remote/configs/ecls_wearable.json`**, for the ECLS lab firmware.
 
 ## Using one
 
@@ -20,7 +20,7 @@ In the drawer, open **Links**, then the **Device config** panel:
 - **Device**: which link (Wi-Fi, or a USB port).
 - **Config**:
   - **Automatic** (the default): the device's own descriptor if it has one, otherwise the first
-    config whose `match` pattern fits a line it prints. Rui's firmware is recognised this way.
+    config whose `match` pattern fits a line it prints. The lab firmware is recognised this way.
   - **A config by name**: always that one for this link, even over a descriptor.
   - **None**: names and groups are guessed from the printed text.
 - **Download**: the config in use (or the default), to start a new one from.

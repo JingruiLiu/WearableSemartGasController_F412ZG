@@ -356,6 +356,14 @@ export class Plot {
     this.badge.hidden = !this.view.badge;
     this.u.setData(data);
     if (this.u.cursor.idx === null || this.u.cursor.idx === undefined) this.updateLegend();
+    // At the zoom limit, dragging across the plot can't zoom in any further: don't offer it.
+    const span = this.view.zoom ? this.view.zoom[1] - this.view.zoom[0] : this.view.windowMs;
+    const canZoom = span > (this.view.minSpanMs || 0) + 1;
+    if (this.u.cursor.drag.x !== canZoom) {
+      this.u.cursor.drag.x = canZoom;
+      this.u.over.classList.toggle("no-zoom", !canZoom);
+      this.u.over.title = canZoom ? "" : "Zoomed in as far as it goes (− or Ctrl/⌘ + scroll to zoom out)";
+    }
   }
 
   // The legend: one entry per line (and the target): colour, name, value (where the pointer

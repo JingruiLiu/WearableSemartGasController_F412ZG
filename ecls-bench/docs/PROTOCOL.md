@@ -1,8 +1,10 @@
-# ECLS-Remote device protocol, v2 (DRAFT, not frozen)
+# ECLS-Remote device protocol, v2
 
-**Status:** decisions D1–D4 made 2026-11-30 (end of this file). Not built yet; next step is
-the PC side, the C reference snippets and a conformance checker. Once built and tried on the
-board it is frozen like v1: things are only ever added, never changed.
+**Status (2026-12-01):** built, not yet tried on hardware. PC side in ECLS-Remote; C library
+`firmware/ecls_link/` (ecls_link.c/.h); first port: `firmware/ecls_wearable/` (the original ECLS
+firmware, `Core/Src/ecls_device.c`); checker `python -m ecls_remote.check`; simulator
+`python -m ecls_remote.sim --style wearable`. Decisions D1–D6 at the end. Once it has run on
+the board it is frozen like v1: things are only ever added, never changed.
 
 The lab's decision: **the platform defines one protocol, and every lab device conforms to it.**
 A conforming device needs no setup on the PC: it says what it measures, how values group
@@ -36,7 +38,14 @@ of the body as 4 hex digits (check value: "123456789" → `29B1`).
 | `E` | `E,clear,<code>` | **new.** the condition behind an earlier `alarm` (or `err`) with this code is over |
 | `L` | `L,<text>` | free text for the terminal (start-up messages, debug); never parsed for values |
 | `ACK` | `ACK,<seq>[,<detail>]` | a command was accepted (`detail` e.g. `TEGCO2=42` = what was applied) |
-| `NAK` | `NAK,<seq>,<reason>` | refused: `RANGE`, `BADNUM`, `UNKNOWN_PARAM`, `UNKNOWN_CMD`, `BUSY`, … |
+| `NAK` | `NAK,<seq>,<reason>` | refused, see the reasons below |
+
+NAK reasons: `RANGE` (outside the limits), `BADNUM` (not a finite number), `BADOPT` (not one of
+a MODE's options), `BADARGS` (DO with the wrong number of values), `NOVALUE` (SET without a
+value), `UNKNOWN_PARAM` (no such id, for SET/GET/DO), `UNKNOWN_CMD`, `REFUSED` (the device's
+own code said no), `STALE` (an older command after a newer one), `TOOLONG` (GET answer
+doesn't fit a line: ask one value at a time), and for broken frames `NAK,?,NOFRAME|BADHEX|
+BADCRC|NOVERB|BADSEQ`.
 
 Events are what the screen colours amber/red and what recordings log in `events.csv`. They
 replace guessing from words like "Error" in printf text.
@@ -57,10 +66,10 @@ D,DEV,<name>,<fw version>,2,<uid>          always first; protocol 2
 D,INFO,<label>,<value>                       fixed facts: sensor ids, self-test result
 D,SEC,<section name>,<id1|id2|…>             NEW: a section of the channel list, in this order
 D,CH,<id>,<label>,<unit>,<min>,<max>,<role>[,<hint>]          a measured value
-D,SP,<id>,<label>,<unit>,<min>,<max>,<step>,<role>[,<hint>]   a value the PC may set
+D,SP,<id>,<label>,<unit>,<min>,<max>,<step>,<role>[,<hint>[,<hard min>,<hard max>]]   a value the PC may set
 D,MODE,<id>,<label>,<opt1|opt2|…>            a choice between named options
 D,SW,<id>,<label>                            an on/off switch
-D,ACT,<id>,<label>[,<param>;<param>…]        NEW: an action button, see below
+D,ACT,<id>,<label>[,<param>;<param>…[,<role>]]   NEW: an action button, see below
 D,GRP,<name>,<id1|id2|…>                     values drawn on one plot (one unit)
 D,END,<count>,<crc>                          always last (count + CRC of the records)
 ```
@@ -70,9 +79,18 @@ New in v2:
 - **`SEC`**: the channel list's sections ("Sweep flow", "CO2", "Flow PID"…), in the order sent.
   An id may be in one section; ids in none go under "Other".
 - **`ACT`**: a named action with optional parameters, e.g.
-  `D,ACT,AUTOSWEEP,Sweep back to AUTO` or
-  `D,ACT,FLOWPID,Flow PID gains,Kp:0:100:0.1;Ki:0:10:0.001;Kd:0:10:0.001`
-  (each param: `id:min:max:step`). The device range-checks every parameter itself.
+  `D,ACT,SWEEPPID,Sweep PID,Kp:0:10:0.01:0:100;Ki:0:0.001:1e-06:0:0.1;Kd:0:10:0.01:0:100,tuning`
+  (each param: `id:min:max:step`, optionally `:<hard min>:<hard max>`; `role` = `main` or
+  `tuning`, default `main`). The device range-checks every parameter itself. An action is for
+  values that must change together (three PID gains in one call), or for a button.
+- **Current parameter values:** a `CH` with id `<action id>_<param id>` (e.g. `SWEEPPID_Kp`)
+  reports that parameter's current value; the PC starts the action's fields from it.
+- **Hard limits / overrides (D5):** `min`/`max` are the normal limits. Optional hard limits on
+  an `SP` (two fields after the hint, which may be empty: `…,main,,0,100`) or an `ACT` param
+  say how far an operator may go past them. The PC asks the operator to confirm, then sends the
+  command with `,OVERRIDE` at the end (`SET,TEGCO2,70,OVERRIDE`, `DO,SWEEPPID,20,0,0,OVERRIDE`);
+  the device accepts a value past `min`/`max` only with that flag and only inside the hard
+  limits. Without hard limits nothing can go past `min`/`max`. Overrides are logged and recorded.
 
 Rules as in v1: ids `[A-Za-z0-9_]` up to 12 characters, unique; labels without `,` `|` `*` `;`;
 a whole line fits 128 bytes; the PC ignores record types and trailing fields it doesn't know.
@@ -84,8 +102,8 @@ a whole line fits 128 bytes; the PC ignores record types and trailing fields it 
 | `PING` | `PING` | `ACK,<seq>,PONG` (heartbeat, every 5 s) |
 | `DESC` | `DESC` | sends the descriptor |
 | `GET` | `GET[,<id>]` | `ACK,<seq>,<id>=<value>;…` (all settable values, or one) |
-| `SET` | `SET,<id>,<value>` | sets an `SP` / `MODE` / `SW` within its limits; `ACK,<seq>,<id>=<applied>` or `NAK` |
-| `DO` | `DO,<id>[,<v1>,<v2>…]` | **new.** runs an `ACT` with its parameters in order; `ACK` when done (or `NAK`) |
+| `SET` | `SET,<id>,<value>[,OVERRIDE]` | sets an `SP` / `MODE` / `SW` within its limits; `ACK,<seq>,<id>=<applied>` or `NAK` |
+| `DO` | `DO,<id>[,<v1>,<v2>…][,OVERRIDE]` | **new.** runs an `ACT` with its parameters in order; `ACK,<seq>,<id>=<v1>;<v2>…` when done (or `NAK`) |
 
 **There are no other commands.** Device-specific text commands (`[SetEGCO2]40`, `[PID]1 0.1 0`)
 become `SET,TEGCO2,40` and `DO,FLOWPID,1,0.1,0`. The Terminal still lets you type any line, for
@@ -102,16 +120,23 @@ enough): the screen always shows what the device reports, never what the PC last
 4. Send `T` lines with its values; report settable values at least once a second.
 5. Report problems as `E` lines, not only as text.
 
-A C reference implementation (paste-in snippets, as for Phase 5) and a checker on the PC
-(`python -m ecls_remote.check --port COM3`: talks to a device and lists what doesn't conform)
-come with the frozen version.
+**C library** (`firmware/ecls_link/`): framing, commands, descriptor, telemetry, events,
+alarms and printf → `L` lines; a device only adds its tables and three port functions (write
+bytes, milliseconds, chip id). See `firmware/ecls_wearable/ECLS_REMOTE_CHANGES.md` for a
+complete port.
+
+**Checker:** `python -m ecls_remote.check --port COM3` (close ECLS-Remote first; `--tcp 3333`
+for Wi-Fi, `--sim wearable` without hardware). It only reads by default; `--write` adds the
+refusal tests (bad numbers, wrong argument counts, values past the limits and the hard
+limits, override without the flag), which a conforming device refuses, so nothing changes;
+run it on the bench, not on a circuit in use. `tests/test_ecls_link.py` compiles the firmware's
+protocol code on the PC and runs the checker against it.
 
 ## 6. Existing devices
 
 - **Descriptor v1 devices** keep working (no `SEC`/`ACT`/`E`; sections come from `GRP`/roles).
-- **Rui's current firmware** (plain printf, `[...]` commands) keeps working through the device
-  config and the compat adapter until it is ported. Porting it = the snippets above plus a
-  table of its channels, sections and actions; her control code stays as it is.
+- **The lab firmware before the port** (plain printf, `[...]` commands) keeps working through
+  the device config and the compat adapter. The ported copy is `firmware/ecls_wearable/`.
 
 ---
 
@@ -120,6 +145,15 @@ come with the frozen version.
 - **D1 Framing:** always framed, on USB and Wi-Fi. One format, loss and corruption always visible.
 - **D2 Sections:** a `D,SEC,<name>,<ids>` record; the order of `SEC` records is the order on screen.
 - **D3 Legacy devices:** the compat adapter and device configs stay as a fallback for devices
-  that don't conform (Rui's current firmware, third-party instruments). New lab devices conform.
+  that don't conform (the current lab firmware, third-party instruments). New lab devices conform.
 - **D4 Events:** `info`, `warn`, `err`, plus `alarm` (banner, must be acknowledged, logged) and
   `clear`.
+
+## Decisions (2026-12-01)
+
+- **D5 Overrides:** past the normal limits only after a confirmation on the PC, sent with
+  `,OVERRIDE`, and only inside the device's hard limits (none = no override).
+- **D6 Port of the lab firmware:** protocol on USART3 (ST-LINK USB); the firmware's USART1 tools (Synex plot
+  stream, `[..]` commands) removed; `ecls_poll()` once per main-loop pass; the original control code
+  unchanged (only "report" lines that copy the original values); setting tEGCO2 also switches the sweep
+  to auto, like the firmware's `[SetEGCO2]`; flow PID gains are reported but not settable.

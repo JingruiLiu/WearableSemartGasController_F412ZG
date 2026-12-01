@@ -30,6 +30,17 @@ CLOCK_DRIFT = 0.001     # how fast the clock offset may creep up (crystals drift
 DESC_TIMEOUT_S = 3.0    # all D records should have arrived this long after DESC was ACKed
 DESC_TRIES = 3          # quick tries; after that, one more every DESC_RETRY_S (bad Wi-Fi days)
 DESC_RETRY_S = 10.0
+# NAK reasons in words, for the readable terminal.
+REASONS = {"RANGE": "outside the allowed range", "BADNUM": "not a number", "BADOPT": "not one of the options",
+           "UNKNOWN_PARAM": "the device has no such setting", "UNKNOWN_CMD": "the device doesn't know this command",
+           "BADARGS": "wrong number of values", "NOVALUE": "no value given", "NOARGS": "nothing to set",
+           "STALE": "a newer command was already applied", "BADCRC": "garbled on the way",
+           "REFUSED": "the device refused it", "BUSY": "the device is busy", "TOOLONG": "the answer is too long",
+           "NOFRAME": "not framed", "BADSEQ": "bad command number", "NOVERB": "empty command",
+           "no reply": "no answer from the device"}
+EVENT_ICONS = {"info": "ℹ", "warn": "⚠", "err": "✖", "alarm": "🔔"}
+# E records (docs/PROTOCOL.md 2): the device's own report of a problem. "error" is accepted too.
+EVENT_LEVELS = {"info": "info", "warn": "warn", "err": "err", "error": "err", "alarm": "alarm"}
 
 
 def _now_ms() -> int:
@@ -67,6 +78,11 @@ class Session:
         self.desc_tries = 0
         self.assembler = Assembler()
         self.states = {}                # MODE / SW id -> current device-reported value (text)
+        # Alarms (E,alarm / E,clear): code -> {code, text, since, last, active, cleared_at, acked_at}.
+        # One stays until it is acknowledged on this PC, even after the device clears it, so an
+        # alarm that came and went is never missed. Acknowledging an active one keeps it listed
+        # (as acknowledged) until the device clears it.
+        self.alarms = {}
         # Device config (config.py): describes firmware that has no descriptor of its own.
         # config_choice: "auto" = the device's descriptor if it has one, else the first config
         # whose 'match' fits its output; a config name = always that one (even over a
@@ -154,13 +170,63 @@ class Session:
         elif k == "L":
             self._text(",".join(line.fields), kind="L", line=line)
         elif k == "E":
-            sev = (line.fields[0] if line.fields else "INFO").upper()
-            self._term("rx", "E", line.text, line, level={"WARN": "warn", "ERROR": "err"}.get(sev, "info"))
+            self._event(line)
         elif k == "D":
             self._descriptor_record(line)
         else:
             # Unknown record types are shown, never fatal (forward compatibility).
             self._term("rx", k, line.text, line)
+
+    def _event(self, line):
+        """E,<level>,<code>,<text> or E,clear,<code>."""
+        f = line.fields
+        level = (f[0] if f else "info").strip().lower()
+        code = f[1].strip() if len(f) > 1 else ""
+        if level == "clear":
+            self._term("rx", "E", f"CLEAR {code}", line, level="ok", pretty=f"✓ {code} cleared")
+            a = self.alarms.get(code)
+            if a and a["active"]:
+                a["active"], a["cleared_at"] = False, _now_ms()
+                if a["acked_at"]:
+                    del self.alarms[code]       # seen and over: nothing left to show
+                self.changed = True
+                self.note("ok", f"alarm {code} cleared by the device")
+            return
+        text = ",".join(f[2:]).strip() or code
+        lvl = EVENT_LEVELS.get(level, "info")
+        self._term("rx", "E", f"{level.upper()} {code}: {text}" if code else f"{level.upper()}: {text}",
+                   line, level=lvl, pretty=f"{EVENT_ICONS.get(lvl, '')} {'ALARM ' if lvl == 'alarm' else ''}"
+                                           f"{code + ': ' if code and code != text else ''}{text}")
+        if lvl == "alarm":
+            self._alarm(code or text, text)
+
+    def _alarm(self, code: str, text: str):
+        now = _now_ms()
+        a = self.alarms.get(code)
+        if a and a["active"]:
+            a["last"], a["text"] = now, text    # repeated while active: no new alarm
+            return
+        if a and not a["active"] and not a["acked_at"]:
+            # came back before anyone acknowledged it: same alarm, active again
+            a.update(active=True, cleared_at=None, last=now, text=text)
+        else:
+            self.alarms[code] = {"code": code, "text": text, "since": now, "last": now,
+                                 "active": True, "cleared_at": None, "acked_at": None}
+        self.changed = True
+        self.note("alarm", f"ALARM {code}: {text}")
+
+    def acknowledge(self, code: str) -> bool:
+        """The operator pressed Acknowledge. Returns False if there was nothing to acknowledge."""
+        a = self.alarms.get(code)
+        if a is None or a["acked_at"]:
+            return False
+        a["acked_at"] = _now_ms()
+        if not a["active"]:
+            del self.alarms[code]
+        self.changed = True
+        self.note("info", f"alarm {code} acknowledged on this PC"
+                          f"{' (still active on the device)' if a['active'] else ''}")
+        return True
 
     def _check_seq(self, seq: int):
         last = self.last_seq
@@ -206,7 +272,7 @@ class Session:
             except ValueError:
                 continue
             self._value(cid, cid, value, "T", t)
-        self._term("rx", "T", line.text, line)
+        self._term("rx", "T", line.text, line, pretty=self._pretty_values(f))
 
     def _text(self, text: str, kind: str, line=None):
         values, level = compat.parse_text(text)
@@ -265,7 +331,8 @@ class Session:
         self.stats["acks" if line.kind == "ACK" else "naks"] += 1
         what = f" ({p['text']})" if p else ""
         self._term("rx", line.kind, f"{line.kind} #{cmd}{what} {detail}".rstrip(), line,
-                   level="ok" if line.kind == "ACK" else "err")
+                   level="ok" if line.kind == "ACK" else "err",
+                   pretty=self._pretty_reply(line.kind, p["text"] if p else "", detail))
 
     # ------------------------------------------------------------ descriptor
     def request_descriptor(self):
@@ -406,10 +473,19 @@ class Session:
         """The device-reported value: never what the PC last sent."""
         if c["kind"] in ("MODE", "SW"):
             return self.states.get(c["id"])
+        if c["kind"] == "ACTION":
+            # v2: a channel "<action id>_<param id>" reports a parameter's current value (e.g.
+            # SWEEPPID_Kp): the screen starts the action's fields from these.
+            vals = {}
+            for p in c.get("params", []):
+                hist = self.samples.get(f"{c['id']}_{p['id']}")
+                if hist:
+                    vals[p["id"]] = hist[-1][1]
+            return vals or None
         hist = self.samples.get(c.get("report") or "")
         return hist[-1][1] if hist else None
 
-    def apply_control(self, cid: str, value, confirmed: bool = False) -> dict:
+    def apply_control(self, cid: str, value, confirmed: bool = False, override: bool = False) -> dict:
         """Validate, send and start tracking a change. Returns {"ok": bool, ...}."""
         c = next((x for x in self.controls() if x["id"] == cid), None)
         if c is None:
@@ -417,18 +493,24 @@ class Session:
         if not self.connected:
             return {"ok": False, "reason": "device not connected"}
         current = self.control_value(c)
-        v, err = controls.validate(c, value, current, confirmed)
+        override = override and c["source"] == "descriptor"    # only v2 devices understand OVERRIDE
+        v, err = controls.validate(c, value, current, confirmed, override)
+        if err == "override":
+            to = float(value) if c["kind"] == "SP" else value
+            return {"ok": False, "override": True, "kind": c["kind"], "from": current, "to": to}
         if err == "confirm":
             to = float(value) if c["kind"] == "SP" else str(value)
             return {"ok": False, "confirm": True, "kind": c["kind"], "from": current, "to": to}
         if err:
             self._new_entry(c, current, value, "", "blocked", err)   # logged, never sent
             return {"ok": False, "reason": err}
-        text = controls.command_text(c, v)
+        past = override and controls.needs_override(c, v)
+        text = controls.command_text(c, v, past)
         sent = self.send_command(text) if self.framed else self.send_raw(text)
         if not sent:
             return {"ok": False, "reason": "could not send"}
-        self.ctl_pending[cid] = self._new_entry(c, current, v, text, "sent")
+        self.ctl_pending[cid] = self._new_entry(c, current, v, text, "sent",
+                                                "override: past the normal limits" if past else "")
         self.changed = True
         return {"ok": True, "text": text}
 
@@ -458,7 +540,7 @@ class Session:
                 p["applied"] = applied or None
                 self._ctl_state(p, "confirmed")
             else:
-                self._ctl_state(p, "queued")   # Rui-style: ACK = queued; her reply confirms
+                self._ctl_state(p, "queued")   # Lab-firmware-style: ACK = queued; the firmware's reply confirms
             return
 
     def _check_reported(self, cid: str, value):
@@ -475,7 +557,10 @@ class Session:
         self._log(p)
         level = {"confirmed": "ok", "failed": "err", "unconfirmed": "warn"}.get(state)
         if level:
-            what = f"{p['label']} -> {controls.fmt(p['to']) if isinstance(p['to'], float) else p['to']}"
+            to = p["to"]
+            to = controls.fmt(to) if isinstance(to, float) else \
+                ", ".join(f"{k} {controls.fmt(v)}" for k, v in to.items()) if isinstance(to, dict) else to
+            what = f"{p['label']} -> {to}"
             self.note(level, f"control {what}: {state}{': ' + reason if reason else ''}")
 
     def _log(self, entry: dict):
@@ -494,7 +579,7 @@ class Session:
         if not self._write(frame(f"{seq},{text}")):
             return False
         self.pending[seq] = {"text": text, "sent": time.monotonic(), "resends": 0}
-        self._term("tx", "cmd", f"#{seq} {text}")
+        self._term("tx", "cmd", f"#{seq} {text}", pretty=self._pretty_cmd(text))
         return True
 
     def send_raw(self, text: str) -> bool:
@@ -534,7 +619,9 @@ class Session:
                 p["resends"] += 1
                 p["sent"] = t
                 self._write(frame(f"{seq},{p['text']}"))
-                self._term("tx", "cmd", f"#{seq} {p['text']}  (resend {p['resends']}, no reply yet)")
+                nice = self._pretty_cmd(p["text"])
+                self._term("tx", "cmd", f"#{seq} {p['text']}  (resend {p['resends']}, no reply yet)",
+                           pretty=f"{nice} (sent again: no answer yet)" if nice else None)
             else:
                 del self.pending[seq]
                 self.stats["timeouts"] += 1
@@ -572,8 +659,92 @@ class Session:
         """A message from the PC side itself (not from the device) for the terminal."""
         self._term("sys", "sys", text, level=level)
 
-    def _term(self, direction: str, kind: str, text: str, line=None, level: str = ""):
+    # ------------------------------------------------------- readable terminal
+    def _item(self, cid: str) -> dict:
+        """What is known about an id: its channel, else its descriptor/config item."""
+        if cid in self.channels:
+            return self.channels[cid]
+        for d in (self.config_desc(), self.descriptor):
+            if d and cid in d.get("items", {}):
+                return d["items"][cid]
+        return {}
+
+    @staticmethod
+    def _num(raw) -> str:
+        try:
+            v = float(raw)
+        except (TypeError, ValueError):
+            return str(raw)
+        return f"{v:.4g}" if abs(v) < 1e5 else f"{v:.0f}"
+
+    def _with_unit(self, cid: str, raw) -> str:
+        it = self._item(cid)
+        if it.get("kind") == "SW":
+            return "on" if str(raw) == "1" else "off"
+        unit = it.get("unit") or ""
+        return f"{self._num(raw) if it.get('kind') != 'MODE' else raw}{' ' + unit if unit else ''}"
+
+    def _pretty_values(self, f: list) -> str:
+        parts = []
+        for i in range(0, len(f) - 1, 2):
+            it = self._item(f[i])
+            parts.append(f"{it.get('label') or f[i]} {self._with_unit(f[i], f[i + 1])}")
+        return " · ".join(parts)
+
+    def _control(self, cid: str):
+        return next((c for c in self.controls() if c["id"] == cid), None)
+
+    def _pretty_cmd(self, text: str):
+        """'SET,TEGCO2,42' -> 'Set tEGCO2 to 42 mmHg'. None if there is nothing better to say."""
+        f = text.split(",")
+        override = f[-1] == "OVERRIDE"
+        if override:
+            f = f[:-1]
+        tag = " (override)" if override else ""
+        verb = f[0]
+        if verb == "SET" and len(f) >= 3:
+            c = self._control(f[1])
+            label = c["label"] if c else (self._item(f[1]).get("label") or f[1])
+            return f"Set {label} to {self._with_unit(f[1], f[2])}{tag}"
+        if verb == "DO" and len(f) >= 2:
+            c = self._control(f[1])
+            label = c["label"] if c else f[1]
+            names = [p["label"] for p in (c or {}).get("params", [])]
+            vals = [f"{names[i] if i < len(names) else '#' + str(i + 1)} {self._num(v)}" for i, v in enumerate(f[2:])]
+            return f"{label}{': ' + ', '.join(vals) if vals else ''}{tag}"
+        if verb == "DESC":
+            return "Asked the device to describe itself"
+        if verb == "GET":
+            return "Asked for its current settings" if len(f) == 1 else f"Asked for {self._item(f[1]).get('label') or f[1]}"
+        return None
+
+    def _pretty_reply(self, kind: str, cmd_text: str, detail: str):
+        what = self._pretty_cmd(cmd_text) if cmd_text else None
+        if kind == "NAK":
+            return f"✗ {what or cmd_text or 'Command'} refused: {REASONS.get(detail, detail or 'no reason given')}"
+        verb = cmd_text.split(",")[0] if cmd_text else ""
+        key, _, value = detail.partition("=")
+        if verb == "SET" and value:
+            c = self._control(key)
+            return f"✓ {c['label'] if c else key} = {self._with_unit(key, value)}"
+        if verb == "DO":
+            c = self._control(key or cmd_text.split(",")[1])
+            names = [p["label"] for p in (c or {}).get("params", [])]
+            vals = [f"{names[i] + ' ' if i < len(names) else ''}{self._num(v)}" for i, v in enumerate(value.split(";"))] \
+                if value else []
+            return f"✓ {c['label'] if c else key} applied{': ' + ', '.join(vals) if vals else ''}"
+        if verb == "DESC":
+            return "✓ The device is sending its description"
+        if verb == "GET" and detail:
+            return "✓ Settings: " + ", ".join(
+                f"{self._item(k).get('label') or k} {self._with_unit(k, v)}"
+                for k, _, v in (p.partition("=") for p in detail.split(";")))
+        return f"✓ {what or cmd_text or 'Command'} done" if (what or cmd_text) else None
+
+    def _term(self, direction: str, kind: str, text: str, line=None, level: str = "", pretty=None):
         item = {"t": _now_ms(), "dir": direction, "kind": kind, "text": text, "level": level}
+        if pretty and pretty != text:
+            item["pretty"] = pretty         # the readable form; "text" stays raw (recordings use it)
         if line is not None and line.seq >= 0:
             item["seq"], item["ms"] = line.seq, line.ms
         self.history.append(item)
@@ -589,11 +760,15 @@ class Session:
             "desc_state": self.desc_state,
             "descriptor": self.descriptor,
             "states": self.states,
+            "alarms": list(self.alarms.values()),
             "profile": self.profile["name"] if self.profile else None,
             "config": self.config_desc(),
             "config_choice": self.config_choice,
+            # A link that has never been connected has nothing to control yet (even if a setup
+            # file is remembered for it): no controls, so it isn't taken for a device on screen.
             "controls": [dict(c, value=self.control_value(c),
-                              pending=_public(self.ctl_pending.get(c["id"]))) for c in self.controls()],
+                              pending=_public(self.ctl_pending.get(c["id"])))
+                         for c in (self.controls() if self.started_at is not None else [])],
             "stats": dict(self.stats, pending=len(self.pending),
                           idle_s=None if self.last_rx is None else round(time.monotonic() - self.last_rx, 1)),
             "channels": self.channels,

@@ -10,7 +10,7 @@ import { ChannelPanel } from "./channels.js";
 import { ControlPanel } from "./controlpanel.js";
 import { Gauge } from "./gauge.js";
 import { groupChannels } from "./groups.js";
-import { autoLayout, buildCatalog, distinctColors, normalize } from "./layoutmodel.js";
+import { autoLayout, buildCatalog, distinctColors, normalize, widgetScale } from "./layoutmodel.js";
 import { Plot } from "./plot.js";
 import { Tile } from "./tiles.js";
 import { Workspace } from "./workspace.js";
@@ -40,6 +40,7 @@ export class Dashboard {
     const self = this;
     this.view = {
       windowMs: 30_000, axis: "clock", paused: false, pausedAt: 0, zoom: null, x0: 0, x1: 0,
+      minSpanMs: MIN_SPAN_MS,          // zoomed in this far, drag-to-zoom switches off (plot.js)
       notes: [],                       // [[t_ms, text]]: drawn as markers on the plots
       commands: [],                    // confirmed control changes: [{ t, sid, id, kind, report, label }]
       replay: null,                    // a Replay while replaying: its cursor is "now"
@@ -188,18 +189,21 @@ export class Dashboard {
       .filter(([, d]) => d));
     // One device at a time: the connected one, else the last one that sent something (its data
     // stays on screen after unplugging until it is forgotten). The server refuses a second one.
-    const used = sessions.filter((s) => Object.keys(s.channels).length || (s.controls || []).length);
+    // (A link that was never connected doesn't count, even if a setup file is remembered for it.)
+    const used = sessions.filter((s) => (s.connected || s.started_at) &&
+      (Object.keys(s.channels).length || (s.controls || []).length));
     const current = used.find((s) => s.connected) || used[0];
     sessions = current ? [current] : [];
     const devices = sessions
       .map((s) => ({ sid: s.sid, part: keyPart(s, descriptors.get(s.sid)), name: deviceLabel(s), screen: s.config && s.config.screen }))
       .sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0));
     const key = devices.map((d) => d.part).join(" + ") || null;
-    // Channels in their config's order (so the panel's sections and rows follow the file), then
+    // Channels in their setup file's / descriptor's order (so the panel's sections follow it), then
     // the rest in the order they arrived.
     const channels = [];
     for (const s of sessions) {
-      const order = s.config ? Object.keys(s.config.items) : [];
+      const d = descriptors.get(s.sid);              // a setup file, or the device's own descriptor
+      const order = d ? Object.keys(d.items) : [];
       const rank = (id) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
       const ids = Object.keys(s.channels).map((id, i) => [id, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
       for (const [id] of ids) channels.push({ sid: s.sid, id, ...s.channels[id] });
@@ -272,18 +276,17 @@ export class Dashboard {
     if (!lines.length) return new Placeholder(box, entry.title || entry.lines.join(", "), "waiting for this channel (device not connected)");
     const colors = distinctColors(lines, (c) => this.colorOf(c), this.palette(), entry.colors || {});
     const color = (c) => colors[lines.indexOf(c)];
-    // A widget can set its own title and range (⚙) without touching the device's setup.
-    const first = { ...lines[0], ...(entry.title ? { label: entry.title } : {}),
-                    ...(entry.range ? { min: entry.range[0], max: entry.range[1] } : {}) };
+    // A widget can set its own title and scale (⚙) without touching the device's setup.
+    // Scale: automatic unless the widget asks for the device's range or a fixed one.
+    const first = { ...lines[0], ...(entry.title ? { label: entry.title } : {}) };
+    const scale = widgetScale(entry, lines[0]);
     if (entry.show === "plot") {
       const group = { key: lines.map((c) => c.ref).join("+"), sid: lines[0].sid, measured: lines[0], extra: lines.slice(1),
-                      target, title: entry.title, yRange: entry.range || null };
+                      target, title: entry.title, yRange: scale.mode === "auto" ? null : [scale.lo, scale.hi] };
       return new Plot(box, group, colors, this.store, this.view);
     }
-    if (entry.show === "gauge" && Number.isFinite(first.min) && Number.isFinite(first.max) && first.max > first.min) {
-      return new Gauge(box, first, color(lines[0]), this.store, target);
-    }
-    return new Tile(box, { key: lines[0].ref, ch: first, target }, color(lines[0]), this.store,
+    if (entry.show === "gauge") return new Gauge(box, first, color(lines[0]), this.store, target, scale);
+    return new Tile(box, { key: lines[0].ref, ch: first, target, scale }, color(lines[0]), this.store,
                     { compact: lines[0].role === "diag" || lines[0].role === "tuning" });
   }
 

@@ -19,7 +19,7 @@ const chans = [
   C("flow_p", "Flow P", { role: "diag" }),
   C("other", "Other dev", { sid: "tcp" }),
 ];
-const cat = M.buildCatalog([{ sid: "serial:/dev/x", name: "Rui" }, { sid: "tcp", name: "Bench" }], chans,
+const cat = M.buildCatalog([{ sid: "serial:/dev/x", name: "Lab" }, { sid: "tcp", name: "Bench" }], chans,
   [{ sid: "serial:/dev/x", id: "TEGCO2", label: "tEGCO2", kind: "SP" }]);
 ok(cat.channels.has("egco2") && cat.channels.has("1:other") && cat.controls.has("TEGCO2"), "catalog refs");
 eq(cat.refOf("tcp", "other"), "1:other", "refOf");
@@ -29,11 +29,11 @@ eq(M.topics(cat).map((t) => [t.device, t.name, t.refs.length, t.closed]),
    [[0, "Sweep flow", 2, false], [0, "CO2", 1, false], [0, "Values", 1, false], [0, "Diagnostics", 1, true],
     [0, "Controls", 1, false], [1, "Values", 1, false]], "topics");
 
-// Double-click order: plot -> tile -> gauge (only with a range) -> plot.
+// Double-click order: plot -> tile -> gauge -> plot, for any channel (gauges scale themselves).
 eq(M.nextStyle({ show: "plot", lines: ["egco2"] }, cat), "tile", "plot->tile");
 eq(M.nextStyle({ show: "tile", lines: ["egco2"] }, cat), "gauge", "tile->gauge");
 eq(M.nextStyle({ show: "gauge", lines: ["egco2"] }, cat), "plot", "gauge->plot");
-eq(M.nextStyle({ show: "tile", lines: ["temp"] }, cat), "plot", "no range: tile->plot");
+eq(M.nextStyle({ show: "tile", lines: ["temp"] }, cat), "gauge", "no range: still a gauge (automatic scale)");
 
 // New widgets: measurement -> plot, setpoint -> tile, control -> control.
 eq(M.newWidget("egco2", cat).show, "plot", "new plot");
@@ -72,6 +72,24 @@ eq(main.find((e) => e.show === "plot").target, "flow_setpoint", "auto plot targe
 eq(main.find((e) => e.show === "control").x, 0, "controls on the left");
 eq(Object.values(auto.workspaces[1].items)[0].title, "PID", "diag plot keeps its title");
 ok(main.every((e) => e.x + e.w <= M.COLS), "fits 12 columns");
+// Rows fill the whole width (the screen fills across, not down).
+const rowsOf = (items) => Object.values(items).reduce((m, e) => ((m[e.y] = (m[e.y] || 0) + e.w), m), {});
+ok(Object.values(rowsOf(auto.workspaces[0].items)).every((w) => w === M.COLS), "every row is full width");
+const many = M.autoLayout({ main: [1, 2, 3].map(() => ({ measured: meas, target: null, extra: [], plot: true, tile: true, gauge: false })), diag: [] }, [], cat, 30);
+eq(Object.values(many.workspaces[0].items).map((e) => [e.x, e.w]), [[0, 6], [6, 6], [0, 12]], "plots two per row, last one stretched");
+// A gauge works with the widget's own range too.
+// Widget scales: automatic by default, the device's range or a fixed one on request.
+const egco2 = cat.channels.get("egco2"), temp = cat.channels.get("temp");
+eq(M.widgetScale({ lines: ["egco2"] }, egco2), { mode: "auto" }, "default: automatic");
+eq(M.widgetScale({ range: "device" }, egco2), { mode: "device", lo: 0, hi: 80 }, "device range");
+eq(M.widgetScale({ range: "device" }, temp), { mode: "auto" }, "no device range: automatic");
+eq(M.widgetScale({ range: [10, 20] }, egco2), { mode: "fixed", lo: 10, hi: 20 }, "fixed");
+eq(M.autoScale([-3.1, -2.6], null), [-3.3, -2.4], "automatic scale around negative values");
+eq(M.autoScale([-3.0, -2.8], [-3.3, -2.4]), [-3.3, -2.4], "kept while the values stay inside");
+eq(M.autoScale([5, 6], [-3.3, -2.4]), [4, 7], "redone when they leave it");
+eq(M.autoScale([], [1, 2]), [1, 2], "no values: unchanged");
+eq(M.niceRange([24.1, 25.6]), [23, 26], "nice range around the values");
+eq(M.niceRange([]), [0, 100], "no values: 0-100");
 
 // Checking layouts: format 1 (old) is not used; junk widgets are dropped; graph tabs kept.
 eq(M.normalize({ v: 2, workspaces: [{ id: "a", name: "A", items: {} }] }), null, "old format ignored");

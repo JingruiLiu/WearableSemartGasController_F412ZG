@@ -247,7 +247,13 @@ export class RecordingUI {
     tbody.replaceChildren();
     for (const r of list) {
       const tr = el("tr");
-      tr.append(el("td", "", r.name), el("td", "", r.started.replace("T", " ").slice(0, 19)),
+      const name = el("td", "", r.name);
+      if (r.recovered) {
+        const tag = el("span", "rec-recovered", " recovered");
+        tag.title = "Not stopped normally (crash or power cut): finished at the next start, data up to the last second kept";
+        name.append(tag);
+      }
+      tr.append(name, el("td", "", r.started.replace("T", " ").slice(0, 19)),
                 el("td", "", r.done ? clock(r.duration_s * 1000) : "recording…"),
                 el("td", "", r.devices.join(", ") || "–"), el("td", "num", r.samples.toLocaleString()));
       const td = el("td");

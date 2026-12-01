@@ -109,6 +109,8 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .device-chip.none { color: var(--muted); border-style: dashed; }
 .device-chip.replay { border-color: var(--accent); color: var(--accent); }
 .device-chip.replay .dot { background: var(--accent); }
+.device-chip.alarm { border-color: var(--err); color: var(--err); }
+.device-chip.alarm .dot { background: var(--err); }
 .link { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .link .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn); }
 .link[data-state="open"] .dot { background: var(--ok); }
@@ -809,3 +811,37 @@ body.dragging-channel .new-spot { pointer-events: none; }
 .pop-close { flex: none; width: 24px; height: 24px; margin: -4px -6px 0 0; padding: 0; border: 0; border-radius: 6px;
              background: none; color: var(--muted); font: 600 18px/1 var(--font); cursor: pointer; }
 .pop-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+
+/* At the zoom limit: no zoom-selection cursor over the plot. */
+.u-over.no-zoom { cursor: default; }
+
+/* A device no setup file matched: explain, and offer the place to pick one. */
+.device-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 4px 8px; padding: 6px 10px;
+                 border: 1px solid var(--accent); border-radius: 8px; font-size: 13px;
+                 background: color-mix(in srgb, var(--accent) 8%, var(--panel)); }
+.device-banner[hidden] { display: none; }
+.device-banner span { flex: 1; min-width: 240px; }
+.device-banner .btn { padding: 3px 10px; }
+
+/* Alarm bar (protocol v2 E,alarm): across the top of every view until acknowledged. */
+.alarm-bar { display: flex; flex-direction: column; gap: 1px; background: var(--err); }
+.alarm-bar[hidden] { display: none; }
+.alarm-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 7px 16px;
+  background: color-mix(in srgb, var(--err) 88%, black); color: #fff; }
+.alarm-row > span { flex: 1; min-width: 220px; }
+.alarm-row small { opacity: .85; margin-left: 6px; }
+.alarm-row .btn { background: #fff; color: var(--err); border-color: #fff; padding: 3px 12px; font-weight: 600; }
+.alarm-row:not(.acked):not(.cleared) { animation: alarm-pulse 1.6s ease-in-out infinite; }
+.alarm-row.cleared { background: color-mix(in srgb, var(--err) 60%, black); }
+.alarm-row.acked { background: var(--panel, #222); color: var(--err); padding: 4px 16px; font-size: 13px; }
+@keyframes alarm-pulse { 50% { background: var(--err); } }
+@media (prefers-reduced-motion: reduce) { .alarm-row { animation: none !important; } }
+.term .ln.alarm .txt { color: var(--err); font-weight: 600; }
+
+/* Readable terminal: the readable form by default, "show raw" for the protocol text + #seq. */
+.term:not(.show-raw) .raw-only, .term.show-raw .pretty-only { display: none; }
+.term:not(.show-raw) .seq { display: none; }
+.rec-recovered { color: var(--warn); font-size: 12px; }
+.help-table { border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
+.help-table th, .help-table td { text-align: left; padding: 4px 10px 4px 0; vertical-align: top; border-bottom: 1px solid var(--border); }
+.help-table code { white-space: nowrap; }

@@ -1,0 +1,133 @@
+"""Protocol v2 on the PC side (docs/PROTOCOL.md): sections, actions, override limits, events,
+alarms that must be acknowledged, and the readable terminal lines."""
+
+import unittest
+
+from ecls_remote import controls
+from ecls_remote.descriptor import describe
+from ecls_remote.protocol import frame
+from ecls_remote.session import Session
+
+ITEMS = ["D,SEC,CO2,EGCO2|TEGCO2", "D,SEC,Sweep,SWMODE",
+         "D,CH,EGCO2,EGCO2,mmHg,0,80,main", "D,CH,SWEEPPID_Kp,Sweep Kp,,,,diag",
+         "D,SP,TEGCO2,tEGCO2,mmHg,20,60,0.1,main,,0,100",
+         "D,SP,MSWEEP,Manual sweep,LPM,0.7,20,0.1,main",
+         "D,MODE,SWMODE,Sweep mode,auto|manual",
+         "D,ACT,SWEEPPID,Sweep PID,Kp:0:10:0.01:0:100;Ki:0:0.001:1e-06,tuning",
+         "D,GRP,EGCO2,EGCO2|TEGCO2"]
+
+
+class Conn:
+    def __init__(self):
+        self.sent = []
+
+    def write(self, data):
+        self.sent.append(data)
+
+    def close(self):
+        pass
+
+
+class V2(unittest.TestCase):
+    def setUp(self):
+        self.s = Session("tcp", "tcp", "Wi-Fi")
+        self.conn = Conn()
+        self.s.attach(self.conn)
+        self.seq = 0
+        self.send("T,EGCO2,40")
+        self.send(f"ACK,{self.s.desc_seq}")
+        for r in describe(ITEMS, name="dev", fw="1"):
+            self.send(r)
+
+    def send(self, body):
+        self.s.on_line(frame(f"{self.seq},{self.seq * 10},{body}").decode().strip())
+        self.seq += 1
+
+    def last_cmd(self):
+        return self.conn.sent[-1].decode().split(",", 1)[1].rsplit("*", 1)[0]
+
+    def test_sections_and_actions(self):
+        d = self.s.descriptor
+        self.assertEqual(d["warnings"], [])
+        self.assertEqual(list(d["items"])[:3], ["EGCO2", "TEGCO2", "SWMODE"])   # section order first
+        self.assertEqual(d["items"]["TEGCO2"]["topic"], "CO2")
+        self.assertNotIn("topic", d["items"]["MSWEEP"])                          # in no section
+        act = {c["id"]: c for c in self.s.controls()}["SWEEPPID"]
+        self.assertEqual(act["kind"], "ACTION")
+        self.assertEqual(act["role"], "tuning")
+        self.assertEqual(act["params"][0], {"id": "Kp", "label": "Kp", "min": 0, "max": 10, "step": 0.01,
+                                            "hard_min": 0, "hard_max": 100})
+        self.assertNotIn("hard_min", act["params"][1])
+
+    def test_bad_section_and_action_are_warnings(self):
+        s = Session("x", "tcp", "x")
+        s.attach(Conn())
+        s.on_line(frame("0,0,T,A,1").decode().strip())
+        for i, r in enumerate(describe(["D,SEC,S,NOPE", "D,ACT,X,Bad,Kp:5:1:0.1"]), start=1):
+            s.on_line(frame(f"{i},0,{r}").decode().strip())
+        w = " | ".join(s.descriptor["warnings"])
+        self.assertIn("unknown id NOPE", w)
+        self.assertIn("min < max", w)
+
+    def test_override_limits(self):
+        c = {x["id"]: x for x in self.s.controls()}
+        self.assertEqual((c["TEGCO2"]["hard_min"], c["TEGCO2"]["hard_max"]), (0, 100))
+        self.assertEqual(controls.validate(c["TEGCO2"], 70, 40, True), (None, "override"))
+        self.assertEqual(controls.validate(c["TEGCO2"], 70, 40, True, override=True), (70, None))
+        self.assertIn("override up to 0..100", controls.validate(c["TEGCO2"], 120, 40, True, override=True)[1])
+        self.assertIn("outside 0.7..20", controls.validate(c["MSWEEP"], 25, 4, True, override=True)[1])
+        self.assertEqual(controls.validate(c["SWEEPPID"], {"Kp": 20, "Ki": 0}, None), (None, "override"))
+        self.assertIn("Ki", controls.validate(c["SWEEPPID"], {"Kp": 1, "Ki": 0.5}, None, override=True)[1])
+        self.assertEqual(controls.command_text(c["SWEEPPID"], {"Kp": 20.0, "Ki": 0.0}, True), "DO,SWEEPPID,20,0,OVERRIDE")
+
+    def test_override_is_only_flagged_when_needed(self):
+        r = self.s.apply_control("TEGCO2", 41, confirmed=True, override=True)
+        self.assertTrue(r["ok"])
+        self.assertEqual(self.last_cmd(), "SET,TEGCO2,41")                # inside: no OVERRIDE flag
+        r = self.s.apply_control("TEGCO2", 65, confirmed=True)
+        self.assertTrue(r["override"])                                     # the screen asks first
+        self.assertTrue(self.s.apply_control("TEGCO2", 65, confirmed=True, override=True)["ok"])
+        self.assertEqual(self.last_cmd(), "SET,TEGCO2,65,OVERRIDE")
+
+    def test_action_fields_start_from_the_reported_values(self):
+        self.send("T,SWEEPPID_Kp,0.25")
+        act = {c["id"]: c for c in self.s.controls()}["SWEEPPID"]
+        self.assertEqual(self.s.control_value(act), {"Kp": 0.25})
+
+    def test_events_and_alarms(self):
+        self.send("E,warn,SENSOR_CO2,CO2 sensor read failed")
+        self.assertEqual(self.s.history[-1]["level"], "warn")
+        self.assertEqual(self.s.history[-1]["pretty"], "⚠ SENSOR_CO2: CO2 sensor read failed")
+        self.send("E,alarm,NO_FLOW,No flow")
+        self.send("E,alarm,NO_FLOW,No flow")                               # repeated: not a second alarm
+        self.assertEqual([(a["code"], a["active"]) for a in self.s.alarms.values()], [("NO_FLOW", True)])
+        self.send("E,clear,NO_FLOW")
+        a = self.s.alarms["NO_FLOW"]
+        self.assertFalse(a["active"])                                      # cleared, still waiting for a person
+        self.assertIsNone(a["acked_at"])
+        self.assertTrue(self.s.acknowledge("NO_FLOW"))
+        self.assertEqual(self.s.alarms, {})
+        self.send("E,alarm,NO_FLOW,No flow")
+        self.assertTrue(self.s.acknowledge("NO_FLOW"))                     # acknowledged while active: stays...
+        self.assertIn("NO_FLOW", self.s.alarms)
+        self.send("E,clear,NO_FLOW")                                       # ...until the device clears it
+        self.assertEqual(self.s.alarms, {})
+        self.assertFalse(self.s.acknowledge("NO_FLOW"))
+
+    def test_readable_lines(self):
+        self.send("T,EGCO2,41.5,SWMODE,auto")
+        self.assertEqual(self.s.history[-1]["pretty"], "EGCO2 41.5 mmHg · Sweep mode auto")
+        self.assertEqual(self.s.history[-1]["text"], "T,EGCO2,41.5,SWMODE,auto")   # raw kept for recordings
+        self.s.send_command("SET,TEGCO2,99")
+        seq = self.s.cmd_seq
+        self.assertEqual(self.s.history[-1]["pretty"], "Set tEGCO2 to 99 mmHg")
+        self.send(f"NAK,{seq},RANGE")
+        self.assertEqual(self.s.history[-1]["pretty"], "✗ Set tEGCO2 to 99 mmHg refused: outside the allowed range")
+        self.s.send_command("DO,SWEEPPID,0.2,0.00001")
+        seq = self.s.cmd_seq
+        self.send(f"ACK,{seq},SWEEPPID=0.2;1e-05")
+        self.assertEqual(self.s.history[-1]["pretty"], "✓ Sweep PID applied: Kp 0.2, Ki 1e-05")
+
+
+if __name__ == "__main__":
+    unittest.main()

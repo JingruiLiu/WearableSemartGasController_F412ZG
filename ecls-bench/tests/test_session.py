@@ -168,7 +168,7 @@ class DescriptorTest(unittest.TestCase):
         self.send("T,EGCO2,40")
         self.assertEqual(len(self.desc_cmd()), 1)
         self.send(f"ACK,{self.s.desc_seq},")
-        for r in describe(self.ITEMS, name="ECLS bench", fw="0.3.0", uid="ABC"):
+        for r in describe(self.ITEMS, name="ECLS bench", fw="0.3.0", uid="ABC", proto=1):   # v1 still accepted
             self.send(r)
         d = self.s.descriptor
         self.assertEqual(self.s.desc_state, "ok")

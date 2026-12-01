@@ -112,11 +112,53 @@ export function refsOn(ws) {
   return s;
 }
 
-// Double-click: plot -> tile -> gauge -> plot. A gauge needs a range to draw its scale.
+// Any channel can be a gauge: its scale is automatic (from recent values) unless the widget
+// says otherwise (⚙ Range: Device or Fixed).
+export function canGauge() {
+  return true;
+}
+
+// A widget's scale (plot y axis, tile bar, gauge dial). entry.range: absent = automatic,
+// "device" = the device's / setup file's min..max, [lo, hi] = fixed.
+// Returns { mode: "auto" } or { mode: "device"|"fixed", lo, hi }.
+export function widgetScale(entry, ch) {
+  if (Array.isArray(entry.range) && entry.range[1] > entry.range[0]) return { mode: "fixed", lo: entry.range[0], hi: entry.range[1] };
+  if (entry.range === "device" && hasRange(ch)) return { mode: "device", lo: ch.min, hi: ch.max };
+  return { mode: "auto" };
+}
+
+// Automatic scale: a nice range around the recent values, kept until a value leaves it or the
+// values shrink to under a fifth of it, so it doesn't jump around with every sample.
+export function autoScale(values, current) {
+  const v = values.filter(Number.isFinite);
+  if (!v.length) return current || null;
+  let lo = Infinity, hi = -Infinity;
+  for (const x of v) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  if (current && lo >= current[0] && hi <= current[1] && (hi - lo) * 5 >= current[1] - current[0]) return current;
+  const next = niceRange(v);
+  return current && next[0] === current[0] && next[1] === current[1] ? current : next;
+}
+
+// A "nice" range around the values seen (for a gauge on a channel without one): rounded out
+// to round numbers, with some room on both sides.
+export function niceRange(values) {
+  const v = values.filter(Number.isFinite);
+  if (!v.length) return [0, 100];
+  let lo = Infinity, hi = -Infinity;
+  for (const x of v) { if (x < lo) lo = x; if (x > hi) hi = x; }
+  if (lo === hi) { lo -= Math.abs(lo) * 0.5 || 1; hi += Math.abs(hi) * 0.5 || 1; }
+  const pad = (hi - lo) * 0.25;
+  lo = lo >= 0 && lo - pad < 0 ? 0 : lo - pad;
+  hi += pad;
+  const step = 10 ** Math.floor(Math.log10(hi - lo));
+  const clean = (x) => Number(x.toPrecision(12));     // no 3.3000000000000003
+  return [clean(Math.floor(lo / step) * step), clean(Math.ceil(hi / step) * step)];
+}
+
+// Double-click: plot -> tile -> gauge -> plot (any channel: a gauge scales itself).
 export function nextStyle(entry, catalog) {
   if (entry.show === "control") return "control";
-  const first = catalog.channels.get(entry.lines[0]);
-  const order = STYLES.filter((s) => s !== "gauge" || hasRange(first));
+  const order = STYLES.filter((s) => s !== "gauge" || canGauge(entry, catalog));
   return order[(order.indexOf(entry.show) + 1) % order.length];
 }
 
@@ -180,10 +222,29 @@ export function setRole(entry, ref, role) {
   return e;
 }
 
+// Pack widgets in rows, left to right, each row stretched to the full width (so the screen
+// fills across, not down). perRow widgets per row; a row's height is its tallest widget.
+function packRows(entries, perRow, h, y, items, id, prefix) {
+  for (let i = 0; i < entries.length; i += perRow) {
+    const row = entries.slice(i, i + perRow);
+    const base = Math.floor(COLS / row.length), extra = COLS - base * row.length;
+    let x = 0;
+    row.forEach((e, k) => {
+      const w = base + (k < extra ? 1 : 0);
+      const { h: eh, ...rest } = e;
+      items[id(prefix)] = { ...rest, x, y, w, h: eh || h };
+      x += w;
+    });
+    y += Math.max(...row.map((e) => e.h || h));
+  }
+  return y;
+}
+
 // The automatic screen for a device without a "screen" in its config. groups: groupChannels()
-// output; controls: [{ sid, id, kind, role }]; rows: visible height in grid rows.
-//   Main:    controls | plots (sharing the height) + gauges under them | value tiles
-//   Control: tuning controls | plots of several lines (PID terms) | compact tiles
+// output; controls: [{ sid, id, kind, role, params }]; rows: visible height in grid rows.
+// Rows across the full width: controls (4 per row), value tiles (4), plots (2), gauges (4).
+//   Main:    everything measured, and the controls
+//   Control: tuning controls, plots of several lines (PID terms), compact tiles
 export function autoLayout(groups, controls, catalog, rows) {
   const refOf = (ch) => catalog.refOf(ch.sid, ch.id);
   const workspaces = [];
@@ -207,27 +268,15 @@ export function autoLayout(groups, controls, catalog, rows) {
     if (!ctls.length && !plots.length && !tiles.length && !gauges.length) continue;
     const ctlEntries = ctls.map((c) => ({ show: "control", control: catalog.refOf(c.sid, c.id),
                                           h: c.kind === "ACTION" ? (c.params ? 6 : 3) : 4 }));
-    const left = ctlEntries.length ? ctlEntries : tiles;
-    const right = ctlEntries.length ? tiles : [];
-    const cx = left.length ? 3 : 0, cw = COLS - cx - (right.length ? 3 : 0);
     let y = 0;
-    for (const e of left) { const h = e.h || SIZES[e.show][1]; items[id(e.show[0])] = { ...e, x: 0, y, w: 3, h }; y += h; }
-    y = 0;
-    for (const e of right) { const h = SIZES.tile[1]; items[id("t")] = { ...e, x: COLS - 3, y, w: 3, h }; y += h; }
-    const gaugeH = gauges.length ? SIZES.gauge[1] : 0;
-    const twoUp = plots.length > 3;
-    const plotRows = twoUp ? Math.ceil(plots.length / 2) : plots.length;
-    const ph = plotRows ? Math.max(home === "main" ? 5 : 4, Math.floor((rows - gaugeH) / plotRows)) : 0;
-    const pw = twoUp ? Math.floor(cw / 2) : cw;
-    plots.forEach((e, i) => {
-      const col = twoUp ? i % 2 : 0, row = twoUp ? Math.floor(i / 2) : i;
-      items[id("p")] = { ...e, x: cx + col * pw, y: row * ph, w: twoUp && col === 1 ? cw - pw : pw, h: ph };
-    });
-    const gw = 3;
-    const perRow = Math.max(1, Math.floor(cw / gw));
-    gauges.forEach((e, i) => {
-      items[id("g")] = { ...e, x: cx + (i % perRow) * gw, y: plotRows * ph + Math.floor(i / perRow) * gaugeH, w: gw, h: gaugeH };
-    });
+    y = packRows(ctlEntries, 4, SIZES.control[1], y, items, id, "c");
+    y = packRows(tiles, 4, SIZES.tile[1], y, items, id, "t");
+    // Plots share what height is left on the screen (at least their normal size).
+    const plotRows = Math.ceil(plots.length / 2);
+    const left = rows - y - (gauges.length ? SIZES.gauge[1] : 0);
+    const ph = plotRows ? Math.max(SIZES.plot[1], Math.floor(left / plotRows)) : 0;
+    y = packRows(plots, 2, ph, y, items, id, "p");
+    packRows(gauges, 4, SIZES.gauge[1], y, items, id, "g");
     workspaces.push({ id: home, name: home === "main" ? "Main" : "Control", kind: "dash", items });
   }
   if (!workspaces.length) workspaces.push({ id: "main", name: "Main", kind: "dash", items: {} });

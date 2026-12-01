@@ -46,7 +46,7 @@ Run each in its own terminal, from `ecls-bench/`:
 .venv/bin/python -m ecls_remote.sim --style lab --unframed --pty --rate 40
 ```
 
-The second is a bench with a descriptor (like your Synex screen). The third pretends to be Rui's
+The second is a bench with a descriptor (like your Synex screen). The third pretends to be the original
 firmware on USB: open its `/dev/ttys…` port in the drawer's **Links** tab to have both at once.
 
 ---
@@ -59,7 +59,7 @@ firmware on USB: open its `/dev/ttys…` port in the drawer's **Links** tab to h
 - [ ] **Text size and density.** Too small, too big, too much white space, too cramped?
 
 **Notes:**
-Dark and light theme overall seems nice. I do want the animation for the button to be a bit more fluid. It doesn't feel too busy, but it could be more calm. This is better than Synex. I just want to make sure that this could be applied for a universal application and NOT JUST the wearable device that Rui's firmware encodes for. We would need clear directions on this platform. Maybe we could include a help page or button of some sort with step-by-step instructions? Text size and density is not bad - I like it. 
+Dark and light theme overall seems nice. I do want the animation for the button to be a bit more fluid. It doesn't feel too busy, but it could be more calm. This is better than Synex. I just want to make sure that this could be applied for a universal application and NOT JUST the wearable device that the lab firmware encodes for. We would need clear directions on this platform. Maybe we could include a help page or button of some sort with step-by-step instructions? Text size and density is not bad - I like it. 
 
 ## 2. Header bar (top)
 
@@ -98,9 +98,9 @@ Press **Arm** first.
 - [ ] **Modes** (Blower #1/#2: idle / ready / run) and **switch** (MotorInit OFF/ON).
   Click to change. Should modes or switches ask for confirmation too?
 - [ ] **Locked look**: press Arm again to lock. Is it clear the controls can't be used?
-- [ ] **Two devices**: with the USB "Rui" device connected too, each control names its device.
-  Rui's controls say "Limits not yet confirmed". Clear enough?
-- [ ] **Actions** (Rui's device: "Sweep back to AUTO (PID)", "Flow PID gains" with Kp/Ki/Kd),
+- [ ] **Two devices**: with the USB lab device connected too, each control names its device.
+  The original controls say "Limits not yet confirmed". Clear enough?
+- [ ] **Actions** (the lab device: "Sweep back to AUTO (PID)", "Flow PID gains" with Kp/Ki/Kd),
   on its Diagnostics workspace.
 
 Synex has sliders with a spin box; is anything missing or different that you want?

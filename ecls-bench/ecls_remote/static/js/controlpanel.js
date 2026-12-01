@@ -8,6 +8,8 @@
 //  - A control always shows the value the DEVICE reports. What you type is a draft; once
 //    sent it shows "pending" until the device confirms, and a refusal leaves the device value.
 //  - Big changes (> 20% of the range) ask first. The server refuses them unconfirmed.
+//  - A value past the normal limits (protocol v2 devices with hard limits) asks for an override:
+//    confirmed, it is sent marked OVERRIDE; the device still refuses anything past its hard limits.
 //  - Every command and its outcome goes to the Commands tab and to logs/commands-*.csv.
 
 import { fmt } from "./tiles.js";
@@ -71,12 +73,13 @@ export class ControlPanel {
 
   // What makes a control widget different (rebuild it if this changes).
   static signature(c) {
-    return JSON.stringify([c.kind, c.label, c.unit, c.min, c.max, c.step, c.options, c.params, c.limits_confirmed]);
+    return JSON.stringify([c.kind, c.label, c.unit, c.min, c.max, c.step, c.hard_min, c.hard_max, c.options,
+      c.params, c.limits_confirmed]);
   }
 
   // Send a change; if the server says it's a big change, ask, then send again confirmed.
-  request(widget, value, confirmed = false) {
-    const req = this.send({ type: "control", sid: widget.c.sid, id: widget.c.id, value, confirmed });
+  request(widget, value, confirmed = false, override = false) {
+    const req = this.send({ type: "control", sid: widget.c.sid, id: widget.c.id, value, confirmed, override });
     this.requests.set(req, { widget, value });
   }
 
@@ -85,6 +88,31 @@ export class ControlPanel {
     if (!r) return;
     this.requests.delete(msg.req);
     if (msg.ok) return;
+    if (msg.override) {
+      const c = r.widget.c;
+      const u = c.unit ? ` ${c.unit}` : "";
+      const range = (lo, hi) => `${fmt(lo)}–${fmt(hi)}`;
+      let title, why;
+      if (c.kind === "ACTION") {
+        const past = (c.params || []).filter((p) => {
+          const v = Number(r.value[p.id]);
+          return (p.min !== null && v < p.min) || (p.max !== null && v > p.max);
+        });
+        title = `Override the limits of ${c.label}?`;
+        why = past.map((p) => `${p.label} ${fmt(Number(r.value[p.id]))} is outside its normal ${range(p.min, p.max)} ` +
+          `(override allowed up to ${range(p.hard_min, p.hard_max)}).`).join(" ");
+      } else {
+        title = `Set ${c.label} to ${fmt(msg.to)}${u}, outside its normal limits?`;
+        why = `Normal limits are ${range(c.min, c.max)}${u}. It can be overridden up to ` +
+          `${range(c.hard_min, c.hard_max)}${u}; the override is logged and recorded.`;
+      }
+      if (await this.confirmDialog(title, why, "Override")) {
+        this.request(r.widget, r.value, true, true);
+      } else {
+        r.widget.revert();
+      }
+      return;
+    }
     if (msg.confirm) {
       const c = r.widget.c;
       const u = c.unit ? ` ${c.unit}` : "";
@@ -156,8 +184,12 @@ class Widget {
     this.setBtn = el("button", "btn", "Set");
     this.setBtn.type = "button";
     const hasRange = Number.isFinite(c.min) && Number.isFinite(c.max);
+    const hard = Number.isFinite(c.hard_min) && Number.isFinite(c.hard_max);
+    if (hard) Object.assign(this.number, { min: c.hard_min, max: c.hard_max });   // typing past normal = override
     const range = el("span", "ctl-range", hasRange ? `${fmt(c.min)}–${fmt(c.max)}` : "");
-    range.title = hasRange ? `Allowed: ${fmt(c.min)} to ${fmt(c.max)}${c.unit ? " " + c.unit : ""}` : "No range given";
+    range.title = hasRange ? `Allowed: ${fmt(c.min)} to ${fmt(c.max)}${c.unit ? " " + c.unit : ""}` +
+      (hard ? `; can be overridden (with a confirmation) up to ${fmt(c.hard_min)} to ${fmt(c.hard_max)}` : "") : "No range given";
+    if (hard) range.textContent += " ⚑";
     this.slider.addEventListener("input", () => { this.dirty = true; this.number.value = this.slider.value; });
     this.number.addEventListener("input", () => { this.dirty = true; this.slider.value = this.number.value; });
     this.number.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submit(); if (e.key === "Escape") this.revert(); });
@@ -207,7 +239,12 @@ class Widget {
     this.paramInputs = params.map((p) => {
       const lab = el("label", "ctl-param", p.label);
       const inp = el("input", "ctl-number");
-      Object.assign(inp, { type: "number", min: p.min ?? "", max: p.max ?? "", step: p.step || "any", value: p.default ?? "" });
+      const hard = Number.isFinite(p.hard_min) && Number.isFinite(p.hard_max);
+      Object.assign(inp, { type: "number", min: (hard ? p.hard_min : p.min) ?? "", max: (hard ? p.hard_max : p.max) ?? "",
+        step: p.step || "any", value: p.default ?? "" });
+      inp.title = p.min !== null && p.max !== null ? `Normal ${fmt(p.min)} to ${fmt(p.max)}` +
+        (hard ? `; can be overridden (with a confirmation) up to ${fmt(p.hard_min)} to ${fmt(p.hard_max)}` : "") : "";
+      inp.addEventListener("input", () => { this.dirty = true; });
       lab.append(inp);
       this.root.append(lab);
       this.inputs.push(inp);
@@ -217,6 +254,7 @@ class Widget {
     b.type = "button";
     b.addEventListener("click", () => {
       const value = Object.fromEntries(this.paramInputs.map(([id, inp]) => [id, inp.value]));
+      this.dirty = false;
       this.panel.request(this, value);
     });
     this.root.append(b);
@@ -237,13 +275,18 @@ class Widget {
     this.c = c;
     const u = c.unit ? ` ${c.unit}` : "";
     if (c.kind === "SP") {
-      // Some firmware never reports its setpoints (Rui's): then show what this PC last sent,
+      // Some firmware never reports its setpoints (the original): then show what this PC last sent,
       // marked as such, rather than nothing.
       const sent = c.pending && ["sent", "queued", "unconfirmed"].includes(c.pending.state) ? c.pending.to : null;
       this.valueEl.textContent = c.value !== null && c.value !== undefined ? `${fmt(c.value)}${u}`
         : sent !== null && typeof sent === "number" ? `last sent ${fmt(sent)}${u}` : "not reported";
       this.valueEl.classList.toggle("unknown", c.value === null || c.value === undefined);
       if (!this.dirty && document.activeElement !== this.number) this.showDraft(c.value);
+    } else if (c.kind === "ACTION" && c.value && typeof c.value === "object") {
+      // The device reports the current parameters (e.g. the active PID gains): start from them.
+      if (!this.dirty && !this.paramInputs.some(([, inp]) => inp === document.activeElement)) {
+        for (const [id, inp] of this.paramInputs) if (c.value[id] !== undefined) inp.value = fmt(c.value[id]);
+      }
     } else if (c.kind === "MODE" || c.kind === "SW") {
       this.valueEl.textContent = "";
       const wanted = c.pending && ["sent", "queued"].includes(c.pending.state) ? String(c.pending.to) : null;

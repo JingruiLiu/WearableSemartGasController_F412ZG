@@ -82,7 +82,7 @@ class Compat(unittest.TestCase):
         self.assertEqual(parse_text("[sweep_E = 0.1]")[1], "")   # PID error term is data, not an error
 
     def test_newer_lab_firmware_replies(self):
-        # Replies to Rui's [SetEGCO2] / [SetSweep] / [PID] commands (usart.c on origin/master).
+        # Replies to the firmware's [SetEGCO2] / [SetSweep] / [PID] commands (usart.c on origin/master).
         self.assertEqual(self.values("Target EGCO2 = 40.000 mmHg"), {"target_egco2": 40.0})
         self.assertEqual(self.values("Manual sweep = 4.000"), {"manual_sweep": 4.0})
         self.assertEqual(self.values("[Blower M2 Sweep is 512] "), {"blower_m2_sweep": 512.0})

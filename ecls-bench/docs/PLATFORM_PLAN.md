@@ -78,9 +78,9 @@ M4 layout editing, saved per device.
    (narrow) positions are never saved and editing is off there.
 M5 controls + safety (Arm, sliders/number boxes, modes, toggles, pending/ACK/NAK, command log) + STM32 side.
    Built 2026-10-19 (PC side): controls from the descriptor, or from a PC-side profile for
-   firmware without one (ecls_remote/profiles/rui_ecls.json). Server enforces Arm (60 s), range,
+   firmware without one (ecls_remote/configs/ecls_wearable.json). Server enforces Arm (60 s), range,
    and confirmation of changes > 20% of range or from an unknown current value. "Confirmed"
-   = device reported the value (descriptor ACK id=value, or Rui's printf reply). Every attempt
+   = device reported the value (descriptor ACK id=value, or the firmware's printf reply). Every attempt
    logged in the Commands tab and logs/commands-<date>.csv, incl. ones blocked before sending.
 M6 gauges. Built 2026-10-19: dial (240 deg scale, needle, value as text) for CH with hint
    "gauge" and a real min/max, in a row under the plots; without a range it stays a plot.

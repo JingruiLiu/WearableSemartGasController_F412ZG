@@ -131,3 +131,27 @@ class Recording(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecoverUnfinished(unittest.TestCase):
+    """A recording that never got its Stop (crash, power cut) is finished at the next start."""
+
+    def test_recover(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from ecls_remote.recorder import Recording as Rec, list_recordings, recover_unfinished
+        root = Path(tempfile.mkdtemp())
+        r = Rec(root, "crash test", {}, None, None)
+        r.add_samples("tcp", {"EGCO2": ([r.started_ms + 100, r.started_ms + 2500], [40.0, 41.0])})
+        r._maybe_flush(force=True)                 # what the 1-second fsync had written ...
+        # ... and then the process dies: no stop(), files never closed
+        self.assertEqual(recover_unfinished(root), [r.name])
+        info = json.loads((r.dir / "session.json").read_text())
+        self.assertEqual(info["stopped_ms"], r.started_ms + 2500)
+        self.assertEqual(info["samples"], 2)
+        self.assertIn("crash", info["recovered"])
+        self.assertTrue((r.dir / "samples_wide.csv").exists())
+        rec = list_recordings(root)[0]
+        self.assertTrue(rec["done"] and rec["recovered"])
+        self.assertEqual(recover_unfinished(root), [])   # done once

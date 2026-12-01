@@ -6,7 +6,7 @@ plot, gauges) and, for firmware with its own text commands, which controls it ha
 command text for each. The firmware stays exactly as it is: the PC matches the config's
 channel ids against what the compat adapter (or T records) already produce.
 
-Built-in configs live in ecls_remote/configs/ (Rui's firmware is the default); configs
+Built-in configs live in ecls_remote/configs/ (the lab firmware is the default); configs
 uploaded from the page are saved in configs/ next to logs/ and override a built-in of the
 same name. Everything is checked here before use: a config sets control limits, which are
 the only guard for firmware that doesn't range-check, so a malformed one is refused whole

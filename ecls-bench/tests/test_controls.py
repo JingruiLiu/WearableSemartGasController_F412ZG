@@ -116,25 +116,25 @@ class Flows(unittest.TestCase):
         send(f"ACK,{s.cmd_seq},B1=run")
         self.assertEqual(s.ctl_pending["B1"]["state"], "confirmed")
 
-    def test_rui_profile_over_usb(self):
+    def test_lab_profile_over_usb(self):
         s = Session("serial:x", "serial", "USB", controls.load_profiles())
         conn = Conn()
         s.attach(conn)
         self.assertEqual(s.controls(), [])
         s.on_line("[Plot][Current Flow: 1.234] [Flow Setpoint: 1.500] ")   # recognised by its output
         self.assertEqual(s.profile["name"], "ECLS wearable")
-        r = s.apply_control("TEGCO2", 42)                                  # her target is unknown...
+        r = s.apply_control("TEGCO2", 42)                                  # the firmware's target is unknown...
         self.assertEqual((r["ok"], r.get("confirm"), r.get("from")), (False, True, None))   # ...so ask
         self.assertEqual(s.apply_control("TEGCO2", 42, confirmed=True)["text"], "[SetEGCO2]42")
         self.assertEqual(conn.sent[-1], "[SetEGCO2]42")                    # unframed: sent raw
         self.assertEqual(s.ctl_pending["TEGCO2"]["state"], "sent")
-        s.on_line("Target EGCO2 = 42.000 mmHg")                            # her printf reply
+        s.on_line("Target EGCO2 = 42.000 mmHg")                            # the firmware's printf reply
         self.assertEqual(s.ctl_pending["TEGCO2"]["state"], "confirmed")
         s.apply_control("AUTOSWEEP", {})
         s.on_line("Sweep mode: AUTO (PID)")
         self.assertEqual(s.ctl_pending["AUTOSWEEP"]["state"], "confirmed")
 
-    def test_rui_reply_that_never_comes_is_flagged(self):
+    def test_lab_reply_that_never_comes_is_flagged(self):
         s = Session("serial:x", "serial", "USB", controls.load_profiles())
         s.attach(Conn())
         s.on_line("[Blower M2 Sweep is 512] ")

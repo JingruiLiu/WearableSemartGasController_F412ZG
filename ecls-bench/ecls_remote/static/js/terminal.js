@@ -1,6 +1,9 @@
 // Terminal panel: every line in and out of every link, newest at the bottom.
 //
 // Lines are plain DOM rows, capped at MAX_ROWS so a long run can't slow the page down.
+// Each row has a readable form (names, units, sentences, made by the server from the device's
+// descriptor) and the raw protocol text; "Show raw" (CSS class show-raw) switches between them
+// and also shows the line numbers (#seq). Recordings always keep the raw text.
 // The telemetry / heartbeat filters are CSS classes on the container (hide-T, hide-hb), so
 // toggling them is instant even with thousands of rows.
 
@@ -37,7 +40,7 @@ export class Terminal {
         ["src", tag],
         ["dir", DIR[it.dir] || ""],
         ["seq", it.seq !== undefined ? `#${it.seq}` : ""],
-        ["txt", it.text],
+        ...(it.pretty ? [["txt pretty-only", it.pretty], ["txt raw-only", it.text]] : [["txt", it.text]]),
       ];
       for (const [cls, text] of cells) {
         const span = document.createElement("span");
@@ -49,6 +52,11 @@ export class Terminal {
     }
     this.el.appendChild(frag);
     while (this.el.childElementCount > MAX_ROWS) this.el.firstElementChild.remove();
+    if (this.autoscroll.checked) this.el.scrollTop = this.el.scrollHeight;
+  }
+
+  showRaw(on) {
+    this.el.classList.toggle("show-raw", on);
     if (this.autoscroll.checked) this.el.scrollTop = this.el.scrollHeight;
   }
 

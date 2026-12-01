@@ -42,6 +42,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>
     </button>
   </header>
+  <div class="alarm-bar" id="alarm-bar" hidden role="alert" aria-live="assertive"></div>
 
   <!-- Record panel: an ordinary panel, not a blocking prompt, so the screen keeps running. -->
   <form class="popover rec-pop" id="rec-pop" hidden aria-label="Start a recording">
@@ -130,6 +131,11 @@
                 title="Add, move, resize and remove widgets; add tabs. Saved for this device.">Edit layout</button>
       </div>
     </div>
+    <div class="device-banner" id="device-banner" hidden role="status">
+      <span id="db-text"></span>
+      <button type="button" class="btn" id="db-choose">Choose setup file</button>
+      <button type="button" class="btn ghost" id="db-dismiss">Dismiss</button>
+    </div>
     <div class="view-banner" id="view-banner" hidden role="status">
       <span id="vb-text"></span>
       <button type="button" class="btn ghost" id="vb-zoom">Zoom out</button>
@@ -182,6 +188,7 @@
         <select id="term-filter-sid" aria-label="Show lines from"><option value="">All links</option></select>
         <label><input type="checkbox" id="show-T" checked> telemetry</label>
         <label><input type="checkbox" id="show-hb"> heartbeat</label>
+        <label title="The protocol lines exactly as they travel, with their line numbers"><input type="checkbox" id="show-raw"> show raw</label>
         <label><input type="checkbox" id="autoscroll" checked> auto-scroll</label>
         <div class="spacer"></div>
         <button type="button" class="btn ghost" id="term-clear">Clear</button>
@@ -189,7 +196,7 @@
       <div class="term hide-hb" id="term" tabindex="0" aria-label="Terminal output"></div>
       <form class="term-input" id="term-form">
         <select id="send-sid" aria-label="Send to"></select>
-        <input id="send-text" autocomplete="off" spellcheck="false" placeholder="Command, e.g. SET,FLOW,4500 or GET">
+        <input id="send-text" autocomplete="off" spellcheck="false" placeholder="Command, e.g. GET or SET,TEGCO2,42 (Help > 7 lists them)">
         <label title="Send exactly as typed, without seq and CRC (for firmware without framing)"><input type="checkbox" id="send-raw"> raw</label>
         <button type="submit" class="btn" id="send-btn">Send</button>
       </form>
@@ -315,6 +322,12 @@
           wasn't changed; the control always shows what the device reports.</li>
         <li>Every change and its result is listed in the <b>Commands</b> tab and saved in
           <code>logs/commands-&lt;date&gt;.csv</code>. Changes appear as markers on the plots.</li>
+        <li><b>Past the normal limits</b> (a range marked ⚑): type the value and Set; ECLS-Remote
+          asks <b>Override</b>. Confirmed, it is sent as an override (logged and recorded). The device
+          still refuses anything past its hard limits.</li>
+        <li><b>Alarms</b> (red bar at the top): press <b>Acknowledge</b>. It leaves the bar; while the
+          device still reports it, a red chip next to the device name says so. If it clears and
+          happens again, it comes back on the bar.</li>
       </ol>
 
       <h3>4. Read the plots</h3>
@@ -337,10 +350,17 @@
       <ul>
         <li><b>Channels</b> (left of the tabs) opens the list of everything the device sends, by
           section, with live values and a search box. Close it with ×.</li>
-        <li><b>Double-click</b> any widget to change its style: plot → value tile → gauge.</li>
+        <li><b>Double-click</b> any widget to change its style: plot → value tile → gauge (very short
+          widgets skip the gauge).</li>
+        <li><b>Ranges</b> (a plot's y axis, a tile's bar, a gauge's scale) are <b>Automatic</b> at first:
+          they follow the values of the last minute, steadily (they only change when a value leaves
+          them). In ⚙ → Range choose <b>Device</b> (the range the device or setup file gives) or
+          <b>Fixed</b> (type min and max).</li>
+        <li><b>Controls</b> (setpoints, buttons) come from the device's setup file. If a device isn't
+          recognised, a blue banner says so: pick its setup file in Links &gt; Device config.</li>
         <li><b>⚙ Settings</b> (top right of a widget when you point at it), any time: style, title,
-          lines (Line or dashed Target, remove, <b>+ Add a line</b>), the y axis or range (Automatic
-          or Fixed min/max), colours, and Remove widget (asks first).</li>
+          lines (Line or dashed Target, remove, <b>+ Add a line</b>), the y axis or range (Automatic,
+          Device or Fixed), colours, and Remove widget (asks first).</li>
         <li><b>Edit layout</b> is for arranging: move widgets, resize them from any edge, × to
           remove, and add new ones: point at empty space and a suggested space appears (lined up
           with the others); click it and pick a channel or control. Or drag a channel from the
@@ -370,16 +390,57 @@
           <code>terminal.csv</code> (every line in and out, as in the Terminal) and
           <code>session.json</code>.</li>
         <li><b>Recordings</b> tab > <b>Replay</b> shows a recording on the same screen, with play,
-          speed and a time slider. Controls are off during replay.</li>
+          speed and a time slider. Controls are off during replay. <b>Edit layout</b> works in
+          replay too: the changes are for viewing this recording now only, never saved, and leaving
+          replay brings your live screen back.</li>
+        <li><b>A recording keeps going</b> until you press Stop: closing or reloading the page doesn't
+          stop it, nor does unplugging the device (a gap, then it continues). Data is written to the
+          disk every second, so a crash or power cut loses at most the last second; ECLS-Remote
+          finishes such a recording the next time it starts (marked <i>recovered</i>). While
+          recording, the computer doesn't go to sleep by itself, but closing a laptop's lid or a flat
+          battery still stops it: keep it plugged in and open. You're warned if the disk is nearly full.</li>
       </ol>
 
-      <h3>7. When something looks wrong</h3>
+      <h3>7. Commands from the Terminal</h3>
+      <p>The box under the Terminal sends one line to the device chosen next to it. ECLS-Remote adds
+        the line number and checksum itself: type only the command. The answer appears in the
+        Terminal (✓ done, ✗ refused and why). Changes (<code>SET</code>, <code>DO</code>) need
+        <b>Controls unlocked</b>, like the on-screen controls; typing them is their confirmation, so
+        no dialog asks first. They are logged and recorded like any other change.</p>
+      <table class="help-table">
+        <tr><th>Type</th><th>What it does</th></tr>
+        <tr><td><code>GET</code></td><td>all current settings (e.g. <i>tEGCO2 40 mmHg, Manual sweep 1 LPM, Sweep mode auto</i>)</td></tr>
+        <tr><td><code>GET,TEGCO2</code></td><td>one setting</td></tr>
+        <tr><td><code>SET,TEGCO2,42</code></td><td>set a value (here tEGCO2 to 42 mmHg; on the ECLS wearable this also switches the sweep to auto)</td></tr>
+        <tr><td><code>SET,MSWEEP,3</code></td><td>manual sweep 3 LPM (switches the sweep to manual)</td></tr>
+        <tr><td><code>SET,SWMODE,auto</code></td><td>a mode: <code>auto</code> or <code>manual</code></td></tr>
+        <tr><td><code>DO,SWEEPPID,0.1,0.000002,0</code></td><td>an action with its values in order (Sweep PID: Kp, Ki, Kd)</td></tr>
+        <tr><td><code>SET,TEGCO2,70,OVERRIDE</code></td><td>past the normal limits, up to the hard limits (also works at the end of a <code>DO</code>)</td></tr>
+        <tr><td><code>DESC</code></td><td>ask the device to describe itself again (the screen rebuilds)</td></tr>
+        <tr><td><code>PING</code></td><td>is the device answering? (ECLS-Remote also does this every 5 s)</td></tr>
+      </table>
+      <ul>
+        <li>The ids (<code>TEGCO2</code>, <code>MSWEEP</code>…) are the device's: <b>show raw</b> in the
+          Terminal shows them, and the Channels list shows each one's name. Upper and lower case matter.</li>
+        <li>Refusals: <i>outside the allowed range</i> (past the limits), <i>not a number</i>,
+          <i>wrong number of values</i> (a DO needs all of them), <i>the device has no such setting</i>
+          (a typo in the id), <i>the device doesn't know this command</i>.</li>
+        <li><b>raw</b> (next to Send) sends the text exactly as typed, without line number or checksum:
+          only for devices that don't use the protocol (e.g. the old lab firmware:
+          <code>[SetEGCO2]40</code>).</li>
+        <li><b>show raw</b> (Terminal toolbar) shows the protocol lines as they travel, with their line
+          numbers, instead of the readable form.</li>
+      </ul>
+
+      <h3>8. When something looks wrong</h3>
       <ul>
         <li>Device chip grey/<i>offline</i>: cable or Wi-Fi is down; it reconnects by itself.
           Amber/<i>no data</i>: connected, but nothing arriving: check the firmware is running.</li>
         <li>Numbers shown as <b>– –</b>: no new value for 3 s.</li>
-        <li>The <b>Terminal</b> tab shows every line exactly as received and sent; <b>Links</b> shows
-          lost and corrupted lines per connection.</li>
+        <li>The <b>Terminal</b> tab shows every line received and sent (readable; <b>show raw</b> for the
+          exact text); <b>Links</b> shows lost and corrupted lines per connection.</li>
+        <li>A link you don't use keeps showing up: <b>Forget</b> it in Links (that also forgets the
+          setup file chosen for it).</li>
         <li><b>Server: not running</b>: the ECLS-Remote program was closed; start it again
           (<code>python -m ecls_remote</code>) and this page reconnects.</li>
       </ul>

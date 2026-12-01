@@ -1,13 +1,18 @@
-# ECLS-Remote v2.2.0
+# ECLS-Remote v2.3.0
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
-controls, a terminal, recording and replay, in a web browser. It runs on the lab PC; nothing
-is installed on the board beyond what it already does.
+controls, alarms, a terminal, recording and replay, in a web browser. It runs on the lab PC.
 
-**Today it works over USB** with Rui's ECLS firmware exactly as it is: plug in the Nucleo,
-pick the port, and its printf output becomes plots and tiles; its commands
-(`[SetEGCO2]40`, ...) become controls. The Wi-Fi link (ESP32) is designed and tested on the PC,
-but not yet on the board: see [Wi-Fi: what's left](#wi-fi-whats-left).
+**Today it works over USB** in two ways:
+- **Protocol v2 firmware** (`firmware/ecls_wearable`, flashed on the bench board 2026-12-01): the
+  device describes itself (names, units, ranges, sections, controls, actions), so the screen
+  builds itself, every command is checked and confirmed by the device, and problems arrive as
+  events and alarms. See [section 3](#3-use-it-with-the-board-over-usb).
+- **Older printf firmware** as it is: its text output becomes plots and tiles, and a setup file
+  supplies units, ranges and controls. See [section 4](#4-older-firmware-printf-only).
+
+The Wi-Fi link (ESP32) is designed and tested on the PC, not yet on the board: see
+[Wi-Fi: what's left](#wi-fi-whats-left).
 
 Prototype for bench work only. Not a medical device.
 
@@ -46,101 +51,104 @@ From a terminal instead: **macOS** `.venv/bin/python -m ecls_remote`, **Windows*
 (if 8750 is taken), `--no-browser`, `--tcp-port 0` (no Wi-Fi listener). Starting it again while it
 runs just opens the window. To stop: **⏻** (top right) or close the terminal window.
 
-## 3. Use it with Rui's firmware over USB
+## 3. Use it with the board over USB
 
-Full step-by-step guide (flashing, sensor wiring, what you should see, simulating it on macOS and
-Windows, troubleshooting): **[docs/USB_SETUP.md](docs/USB_SETUP.md)**. The short version:
+The board runs the **protocol v2 firmware** in `firmware/ecls_wearable` (the lab firmware with
+SD logging removed and the ECLS-Remote protocol added; the original control code is unchanged;
+every change is listed in [firmware/ecls_wearable/ECLS_REMOTE_CHANGES.md](firmware/ecls_wearable/ECLS_REMOTE_CHANGES.md)).
 
-1. Flash Rui's firmware as usual (no changes needed) and connect the Nucleo's **ST-LINK USB**
-   port (the one CubeIDE uses) to the PC.
-2. Close anything else using that port (CubeIDE's serial console, PuTTY, screen...): a port can
-   only be open in one program at a time.
-3. In ECLS-Remote, open the drawer at the bottom (arrow on the right) and go to **Links**.
-   Under **USB serial**, pick the port and press **Connect** (baud **115200**):
-   - macOS: `/dev/cu.usbmodem…`
-   - Windows: `COM3`, `COM4`... (Device Manager > Ports shows "STMicroelectronics STLink Virtual COM Port")
-4. Within a second the screen fills by itself:
-   - **Plots and tiles** for every `Label: number` it prints (`[Plot][Current Flow: 1.23]`,
-     `Gas: … - Temperature: …`, `[Blower M2 Sweep is 512]`, ...). Current Flow is drawn with
-     Flow Setpoint as its dashed target. PID terms, PWM etc. go to the **Diagnostics** tab.
-   - Warning/error lines (`[Sensor Warning: …]`, `CO2 Error: 3`) appear amber/red in the
-     **Terminal**, never as plot data.
-   - **Controls** for her commands (it recognises her firmware from its output):
-     tEGCO2, Manual sweep, Sweep back to AUTO, Flow PID gains.
-5. To change something: press **Controls locked** (top right) to unlock (they lock again after
-   60 s without use), set the value, press **Set**. It says "confirmed" only when her firmware
-   prints its reply (`Target EGCO2 = 42.000 mmHg`). Big changes, mode/switch changes, and changes
-   while the current value is unknown ask first. Her firmware never reports its targets by
-   itself, so a control shows "not reported" (or "last sent …") until it replies. Every attempt is listed in the **Commands** tab and in `logs/commands-<date>.csv`.
+1. **Flash it** (once, or after changing the firmware): open `firmware/ecls_wearable` in
+   STM32CubeIDE and press **Run**, or from a terminal with ST's flasher (part of CubeIDE):
+   `STM32_Programmer_CLI -c port=SWD -w <built .elf> -v -rst`.
+2. Connect the Nucleo's **ST-LINK USB** port to the PC and close anything else using that port
+   (CubeIDE's serial console, PuTTY...): a port can only be open in one program at a time.
+3. In ECLS-Remote, open the drawer at the bottom (arrow on the right) > **Links** > **USB serial**,
+   pick the port (macOS `/dev/cu.usbmodem…`, Windows `COM3`, `COM4`…; baud **115200**) and **Connect**.
+4. The screen **builds itself** from the device's description: sections in the Channels list
+   (Sweep flow, CO2, Flow PID, Sweep PID), plots, tiles, a gauge, and the controls:
+   **tEGCO2**, **Manual sweep**, **Sweep mode** (auto/manual) and **Sweep PID** (Kp, Ki, Kd, on the
+   Control tab, filled with the gains the device reports). No setup file is needed.
+5. **Changing a value:** press **Controls locked** (top right) to unlock (locks again after 60 s
+   without use), set it, **Set**. *confirmed* means the device applied it and reported it back.
+   The device checks every value against its limits; big changes, modes and actions ask first.
+   Setting tEGCO2 also switches the sweep to auto; setting the manual sweep switches to manual
+   (as the original firmware's commands did).
+6. **Past the normal limits** (a range marked ⚑): ECLS-Remote asks **Override**; confirmed, it is
+   sent as an override, logged and recorded. The device still refuses anything past its hard
+   limits (tEGCO2 0–100 mmHg; Sweep PID Kp 0–100, Ki 0–0.1, Kd 0–100; manual sweep: no override).
+   > ⚠️ The normal limits for tEGCO2 (20–60 mmHg) and the Sweep PID gains are **placeholders to
+   > confirm with the firmware author**. Manual sweep 0.7–20 LPM comes from the firmware's `control.h`.
+7. **Alarms** come as a red bar across the top (e.g. `NO_FLOW`: blower at ≥ 99 % but no sweep flow
+   for 10 s). **Acknowledge** takes it off the bar; while the device still reports it, a red chip
+   by the device name says so. Sensor read failures show as amber events in the Terminal.
+8. **Terminal:** readable by default (names, units, ✓/✗ with reasons); **show raw** shows the
+   protocol lines. Commands can be typed there (`GET`, `SET,TEGCO2,42`, `DO,SWEEPPID,0.1,0.000002,0`;
+   Help > 7 lists them). Typed changes need the controls unlocked too.
+9. **Check a board** against the protocol (close ECLS-Remote first):
+   `.venv/bin/python -m ecls_remote.check --port /dev/cu.usbmodem1103` (Windows `--port COM4`).
+   It only reads by default; `--write` adds refusal tests (bench only).
 
-   > ⚠️ Her firmware doesn't range-check its inputs, so the limits in
-   > `ecls_remote/configs/ecls_wearable.json` are the only guard. Sweep (0.7–20 LPM) comes from her
-   > `control.h`; **tEGCO2 (20–60 mmHg) and the PID gain limits are placeholders: confirm them
-   > with Rui** before relying on them. Those controls say "Limits not yet confirmed".
+**Adding values** (a new measurement, a setting, an action, an alarm): one file,
+`firmware/ecls_wearable/Core/Src/ecls_device.c`; step-by-step in
+[firmware/ecls_wearable/ADDING_VALUES.md](firmware/ecls_wearable/ADDING_VALUES.md). The protocol
+itself: [docs/PROTOCOL.md](docs/PROTOCOL.md); the C library: `firmware/ecls_link/`.
 
-6. You can also type her commands directly in the **Terminal** tab (tick **raw**):
-   `[SetEGCO2]40`, `[SetSweep]4`, `[PID]1.2 0.1 0`, `[AutoSweep]`. The terminal does not
-   ask for Arm or check ranges: it is an engineering tool.
+## 4. Older firmware (printf only)
 
-### Device configs (names, units, plots, controls without changing firmware)
-
-What the screen shows for her firmware (names, units, ranges, which values share a plot, the
-gauge, the controls) comes from a **device config**, a JSON file on the PC. The default is
-`ecls_remote/configs/ecls_wearable.json` and is picked automatically when her output is recognised.
-To change it: **Links > Device config**, **Download**, edit, **Upload…**. A file with mistakes
-is refused with a list of what to fix. The same works for any other device. Format:
-[docs/CONFIG.md](docs/CONFIG.md).
+Firmware that just prints text works too (full guide: [docs/USB_SETUP.md](docs/USB_SETUP.md)):
+every `Label: number` it prints becomes a channel, warning/error lines show amber/red in the
+Terminal. What it can't say about itself (names, units, ranges, which values share a plot, its
+`[..]` commands as controls) comes from a **setup file** (device config, JSON):
+`ecls_remote/configs/ecls_wearable.json` is picked automatically when the original lab firmware
+is recognised. If a device isn't recognised, a blue banner offers to choose its setup file.
+**Links > Device config**: **Download**, edit, **Upload…** (format: [docs/CONFIG.md](docs/CONFIG.md)).
+Such firmware doesn't range-check its inputs, so the setup file's limits are the only guard.
+Its commands can be typed with **raw** ticked: `[SetEGCO2]40`, `[SetSweep]4`, `[AutoSweep]`.
 
 ### Recording and replay
 
-- **Record** (top right) opens a small panel: a name, and the folder to save in (**Choose…** opens
-  a folder browser: click through folders, **+ New folder**, **Use this folder**). **Start recording**.
-- **Backing up to Dropbox:** install the Dropbox desktop app and sign in; it creates a Dropbox
-  folder on the PC and uploads whatever is put in it. Choose a folder inside it as the recordings
-  folder (the folder browser shows a **Dropbox** shortcut once the app is installed). ECLS-Remote
-  needs no Dropbox account or login itself. OneDrive and Google Drive work the same way.
-- While recording, press **+ Note** and click the moment on any plot, then type. Notes show as
-  N1, N2… markers; the **Notes** tab lists them with their times (click one to jump there).
-  Control changes appear as blue markers on the plots they concern.
-- Each recording is a folder: `samples.csv` (every value of every channel, shown or not),
-  `samples_wide.csv` (one column per channel, for Excel), `events.csv` (notes, every command
-  sent, typed ones too, and its outcome, warnings, errors, connects), `terminal.csv` (every line
-  in and out), `session.json`.
-- Scroll with the mouse wheel over a plot to look back in time while it keeps recording;
-  **Back to live** returns.
-- **Recordings** tab (drawer) > **Replay** shows it again on the same screen, with play, speed
-  and a time slider. Controls are disabled during replay.
+- **Record** (top right): a name, the folder (**Choose…** opens a folder browser), **Start recording**.
+- **A recording keeps going until Stop:** closing or reloading the page doesn't stop it, nor does
+  unplugging the device (a gap, then it continues). Data is written through to the disk every
+  second, so a crash or power cut loses at most the last second; such a recording is finished the
+  next time ECLS-Remote starts (marked *recovered*). While recording, the computer doesn't go to
+  sleep by itself; closing a laptop's lid or a flat battery still stops it. You're warned when
+  the disk is nearly full.
+- **Backing up to Dropbox:** install the Dropbox desktop app and sign in, then choose a folder
+  inside it (the folder browser shows a **Dropbox** shortcut). OneDrive and Google Drive work the same.
+- **+ Note**, click the moment on any plot, type: N1, N2… markers; the **Notes** tab lists them.
+  Control changes appear as blue markers.
+- Each recording is a folder: `samples.csv` (every value), `samples_wide.csv` (one column per
+  channel, for Excel), `events.csv` (notes, commands and outcomes, events, alarms, connects),
+  `terminal.csv` (every line in and out, raw), `session.json`.
+- **Recordings** tab > **Replay**: the same screen with play, speed and a time slider. Controls are
+  off. **Edit layout** works in replay for viewing that recording only (never saved).
 
 ### Arranging the screen
 
-- **Channels** (toolbar, left) opens a list of every channel by section (from the setup file's
-  `topic`s), with live values, a search box and a mark on what's on the current tab.
+- **Channels** (toolbar, left): every channel by section, with live values and a search box.
 - **Double-click** any widget to change its style: plot → value tile → gauge.
-- **Edit layout**: click empty space (the channel list opens; the next widget goes there) and
-  press + next to a channel, or drag a channel onto empty space or onto a plot (another line,
-  same unit). Drag to move, drag edges to resize, × to remove, **⚙** for style, lines, target,
-  colours and title. **Undo** / Ctrl+Z. **+ Tab** adds a dashboard tab. **Done** freezes it again.
-- **+ Graph** (in Edit layout) adds a graph tab: any channels on one plot against time, each
-  unit on its own axis. Lines can be added any time (+ in the channel list); the eye on a line
-  hides it for now, × takes it off. On dashboard plots, the eye in the legend hides a line.
-- Widgets snap to a grid (12 columns, 40 px rows) and keep their size: changing a widget's style
-  never moves the others. Resize from any edge or corner. Click a colour square to recolour.
-- **Zoom:** drag across a plot, − / + next to Window, or Ctrl/⌘ + scroll; scroll moves through
-  time, also zoomed. One banner at the top says when the view is paused or zoomed. Time is
-  always clock time.
-- **One device at a time:** while one is connected, another is refused (disconnect it first);
-  connecting a new one forgets the old one's widgets.
-- Saved for that device in `layouts/`. **Reset layout** goes back to the setup file's `screen`
-  (or the automatic one). **Download** in Links > Device config writes your screen into the file.
+- **Ranges** (plot y axis, tile bar, gauge scale) are **Automatic** at first: they follow the last
+  minute of values, steadily. **⚙ → Range**: **Device** (the device's range) or **Fixed**.
+- **Edit layout**: point at empty space for a suggested space, click it to add a channel or
+  control; or drag channels from the list. Drag to move, edges to resize, × to remove, **⚙** for
+  style, lines, target, range, colours and title. **Undo** / Ctrl+Z, **+ Tab**, **+ Graph** (any
+  channels on one time plot, each unit on its own axis). **Done** saves it for this device.
+- **Zoom:** drag across a plot, − / +, or Ctrl/⌘ + scroll; scroll moves through time.
+- **One device at a time;** **Forget** an offline link in Links (also forgets its setup file).
+- **Reset layout** goes back to the device's default screen.
 
 ### Without hardware
 
 Simulators, in a second terminal:
 ```
-.venv/bin/python -m ecls_remote.sim --style ecls              # bench with a descriptor, over "Wi-Fi"
-.venv/bin/python -m ecls_remote.sim --style lab --unframed --pty   # Rui's firmware on a fake USB port (macOS)
+.venv/bin/python -m ecls_remote.sim --style wearable                 # protocol v2 board, over "Wi-Fi"
+.venv/bin/python -m ecls_remote.sim --style wearable --fault noflow  # ... with the NO_FLOW alarm now and then
+.venv/bin/python -m ecls_remote.sim --style lab --unframed --pty     # the older printf firmware on a fake USB port (macOS)
 .venv\Scripts\python -m ecls_remote.sim --style lab --unframed --serial COM11   # Windows, with a com0com pair
+.venv/bin/python -m ecls_remote.check --sim wearable --write         # the protocol checker, on the simulator
 ```
+The `wearable` simulator has exactly the table of `firmware/ecls_wearable` (a test checks it).
 (`--pty` is macOS/Linux only; on Windows `--serial` uses one end of a virtual COM-port pair, see
 [docs/USB_SETUP.md](docs/USB_SETUP.md#7-simulate-it-without-a-board).)
 
@@ -148,32 +156,15 @@ Simulators, in a second terminal:
 
 ## Wi-Fi: what's left
 
-The ESP32 Wi-Fi link is written and tested on the PC (against a simulated ESP32 and a copy of
-Rui's main loop, `tests/test_rui_link.py`), but has **not run on the board yet**. Steps, in order:
-
-1. **Add the link to Rui's firmware**, following [docs/RUI_INTEGRATION.md](docs/RUI_INTEGRATION.md):
-   - CubeMX: enable USART6 (PG14 TX / PG9 RX, 115200, global interrupt) and PD4 as `ESP_RST`
-     (output, open drain, high), the same as `firmware/tcp_ex1`.
-   - Paste the segments from `firmware/rui_link/rui_link_snippets.c` into her `main.c` and
-     `usart.c` (marked USER CODE sections; her own code changes in 4 small places).
-   - Put the Wi-Fi name, password and the PC's address (shown in ECLS-Remote's footer as
-     `PC_HOST = …`) in segment R-C.
-2. **Run the 7-point bench checklist** at the end of RUI_INTEGRATION.md: link comes up, plots
-   appear on the **Wi-Fi** card, `[SetEGCO2]42` round trip, heartbeat recovery when ECLS-Remote
-   is closed, hotspot off/on, Nucleo reset.
-3. **On Windows**, allow ECLS-Remote through the firewall the first time (private networks),
-   or the ESP32 can't connect to port 3333.
-4. **Confirm the control limits with Rui** (tEGCO2, PID gains) in `ecls_remote/configs/ecls_wearable.json`.
-5. **Check the data rate** you actually need. The link carries ~10–20 lines/s comfortably at
-   115200 baud with blocking UART sends; faster needs interrupt/DMA sending (and possibly a
-   binary mode).
-
-Optional after that:
-- **Descriptor for Rui's firmware** (docs/DESCRIPTOR.md), only if the description should
-  travel with the firmware; the device config already gives units, ranges and gauges.
-  `firmware/descriptor/descriptor_snippets.c` shows how.
-- **Phase 5 + descriptor on `firmware/tcp_ex1`**: the repo copy of `main.c` doesn't contain
-  Phase 5 yet (`firmware/phase5/phase5_snippets.c`).
+- **Protocol v2 firmware over Wi-Fi:** not built yet. `ecls_link` only needs a different
+  `ecls_port_write()` (to the ESP32 on USART6 in passthrough mode) and the ESP32 bring-up from
+  `firmware/lab_link`; ECLS-Remote's Wi-Fi side (TCP port 3333) is ready.
+- **Older firmware over Wi-Fi:** written and tested on the PC (simulated ESP32,
+  `tests/test_lab_link.py`), not on the board: [docs/LAB_FIRMWARE_WIFI.md](docs/LAB_FIRMWARE_WIFI.md)
+  (CubeMX: USART6 PG14/PG9 + PD4 `ESP_RST`; paste `firmware/lab_link/lab_link_snippets.c`; 7-point
+  bench checklist).
+- On Windows, allow ECLS-Remote through the firewall (private networks) for port 3333.
+- The link carries ~10–20 lines/s at 115200 baud with blocking sends; faster needs DMA sending.
 
 ---
 
@@ -181,18 +172,39 @@ Optional after that:
 
 | Path | What |
 |---|---|
-| `ecls_remote/` | the app (Python server + browser page) |
-| `ecls_remote/configs/` | built-in device configs (Rui's firmware); uploaded ones go in `configs/` |
-| `firmware/rui_link/` | Wi-Fi link snippets for Rui's firmware |
-| `firmware/descriptor/` | descriptor snippets (self-describing firmware) |
-| `firmware/phase5/`, `firmware/tcp_ex1/` | the ESP32 link work (Phases 1–5) |
-| `firmware/lab_reference/` | Rui's firmware (copy of origin/master, read-only) |
-| `docs/` | USB_SETUP.md (USB guide + simulation), LINK.md (link), DESCRIPTOR.md (protocol), CONFIG.md (device configs), RUI_INTEGRATION.md, PLATFORM_PLAN.md, UI_REVIEW.md |
-| `tests/` | `.venv/bin/python -m unittest discover -s tests -t .` |
-| `logs/`, `recordings/`, `layouts/`, `configs/`, `ecls-remote-settings.json` | created when used; not in git |
+| `ecls_remote/` | the app (Python server + browser page); `check.py` = protocol checker, `sim.py` = simulators |
+| `ecls_remote/configs/` | built-in setup files for printf firmware; uploaded ones go in `configs/` |
+| `firmware/ecls_wearable/` | **the board's firmware**: lab firmware + protocol v2 (CubeIDE project) |
+| `firmware/ecls_link/` | the protocol v2 C library (copied into `ecls_wearable/Core`; a test keeps them identical) |
+| `firmware/lab_link/` | Wi-Fi link snippets for the older printf firmware |
+| `firmware/descriptor/`, `firmware/phase5/`, `firmware/tcp_ex1/` | earlier link and descriptor work |
+| `firmware/lab_reference/` | the original lab firmware (read-only copy) |
+| `docs/` | PROTOCOL.md (protocol v2), USB_SETUP.md, CONFIG.md (setup files), LINK.md, DESCRIPTOR.md (v1), LAB_FIRMWARE_WIFI.md, PLATFORM_PLAN.md, reviews |
+| `tests/` | `.venv/bin/python -m unittest discover -s tests -t .` (the firmware tests need a C compiler) |
+| `logs/`, `recordings/`, `layouts/`, `configs/`, `ecls-remote-settings.json`, `firmware/backups/` | created when used; not in git |
 
 ## Version history
 
+- **2.3.0** (2026-12-01): universal device protocol v2, and the board's firmware ported to it.
+  - Protocol v2 (docs/PROTOCOL.md): sections, actions (`DO`), events and alarms (`E`), hard limits
+    with confirmed overrides (`,OVERRIDE`). C library `firmware/ecls_link/`; protocol checker
+    `python -m ecls_remote.check`; simulator `--style wearable` (`--fault noflow`).
+  - `firmware/ecls_wearable`: the latest lab firmware without SD logging, speaking protocol v2 on
+    USB (its USART1 plot stream and `[..]` commands removed, control code unchanged, sensor-fault
+    events, NO_FLOW alarm). Flashed and checked on the bench board. Guide for adding values:
+    `firmware/ecls_wearable/ADDING_VALUES.md`.
+  - Alarm bar with Acknowledge (acknowledged alarms move to a chip by the device name).
+  - Override confirmation for values past the normal limits; action fields filled with the
+    values the device reports.
+  - Readable terminal (names, units, sentences; **show raw** for the protocol text); typed
+    changes need the controls unlocked; Help > 7 lists terminal commands.
+  - Ranges Automatic by default for plots, tiles and gauges (⚙ → Range: Device or Fixed).
+  - Recordings: written through to disk every second, recovered after a crash, the computer kept
+    awake while recording, low-disk warnings.
+  - Edit layout in replay (that viewing only); the suggested space hides over widgets; full-width
+    automatic screen; drag-zoom stops at the limit; a banner when a device isn't recognised.
+  - Fixed: a Wi-Fi link with a remembered setup file was forgotten and recreated every 0.1 s;
+    Forget now also forgets the link's setup file.
 - **2.2.0** (2026-11-30): polish.
   - Tabs (+ Tab, + Graph, rename, delete) only in Edit layout; settings and colour popups have
     a close button, stay in place after a change, and the ⚙ sits on the widget's corner.
@@ -226,5 +238,5 @@ Optional after that:
 
 - **1.0.0** (2026-10-19): first version. USB serial and Wi-Fi (TCP) links with Phase 5 framing;
   compat adapter for printf firmware; device descriptor v1; live plots with targets, tiles,
-  gauges; controls with Arm, range checks and confirmation; Rui firmware profile; layout
+  gauges; controls with Arm, range checks and confirmation; lab firmware profile; layout
   editing with workspaces; recording, notes and replay. Wi-Fi not yet tested on hardware.
