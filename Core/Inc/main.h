@@ -51,7 +51,6 @@ extern "C" {
 
 /* Exported functions prototypes ---------------------------------------------*/
 void Error_Handler(void);
-void delay_us(uint32_t delay);
 
 /* USER CODE BEGIN EFP */
 uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
@@ -68,6 +67,8 @@ uint8_t CDC_Transmit_FS(uint8_t* Buf, uint16_t Len);
 #define AMBIENT_PRESSURE_GPIO_Port GPIOA
 #define GAS_PRESSURE_Pin GPIO_PIN_1
 #define GAS_PRESSURE_GPIO_Port GPIOA
+#define SD_CS_Pin GPIO_PIN_4
+#define SD_CS_GPIO_Port GPIOA
 #define LED1_Pin GPIO_PIN_0
 #define LED1_GPIO_Port GPIOB
 #define M1_Pin GPIO_PIN_9

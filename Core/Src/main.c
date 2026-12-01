@@ -19,9 +19,11 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "adc.h"
+#include "fatfs.h"
 #include "i2c.h"
 #include "iwdg.h"
 #include "rtc.h"
+#include "spi.h"
 #include "tim.h"
 #include "usart.h"
 #include "gpio.h"
@@ -35,6 +37,8 @@
 #include "co2.h"
 #include "flow.h"
 #include "pressure.h"
+#include "sd_spi.h"
+#include "datalog.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -113,14 +117,24 @@ int main(void)
   MX_I2C1_Init();
   MX_I2C2_Init();
 //  MX_I2C3_Init();
-//  MX_RTC_Init();
+  MX_RTC_Init();
   MX_TIM1_Init();
-//  MX_USART1_UART_Init();
+  MX_USART1_UART_Init();
 //  MX_IWDG_Init();
   MX_USART3_UART_Init();
+  MX_SPI1_Init();
+  MX_FATFS_Init();
   /* USER CODE BEGIN 2 */
-  __HAL_UART_ENABLE_IT(&huart3, UART_IT_IDLE);
-  Uart_RxAgain(&huart3);
+  __HAL_UART_ENABLE_IT(&huart1, UART_IT_IDLE);
+  Uart_RxAgain(&huart1);
+
+  SD_Probe();   // bring-up check: card type/capacity over the debug log
+
+  /* Mount the card and open a timestamped CSV for this session. Logging is
+     optional: if the card is missing the device keeps running normally. */
+  if (Log_Start() != LOG_OK) {
+	  printf("[Log: failed to start - continuing without logging]\r\n");
+  }
 
   Flow_Init();
   HumiTemp_Init();
@@ -139,18 +153,18 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	  printf("===============================================================\r\n");
+//	  printf("===============================================================\r\n");
 
 	  Uart_ProcessCommand();   // handle any command received over USART3
+	  Log_Task();              // drain the log ring buffer to the SD card
 
 	  LED1_Toggle();
 
-	  Act_Blower(BLOWER_M2);
+	  Act_Blower(BLOWER_M1);
 
-//	  Get_Flow();
+	  Get_Flow(0);
 
 //	  Get_Pressure();
-
 	  HAL_Delay(500);
 
     /* USER CODE END WHILE */

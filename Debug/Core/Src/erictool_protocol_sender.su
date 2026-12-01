@@ -1,0 +1,4 @@
+../Core/Src/erictool_protocol_sender.c:52:13:erictool_update_sum8	32	static
+../Core/Src/erictool_protocol_sender.c:61:17:erictool_calc_sum8	24	static
+../Core/Src/erictool_protocol_sender.c:71:10:erictool_protocol_sender_build_frame	24	static
+../Core/Src/erictool_protocol_sender.c:106:5:erictool_protocol_sender_send_frame	24	static

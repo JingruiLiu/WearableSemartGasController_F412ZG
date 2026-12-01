@@ -46,6 +46,9 @@ void MX_USART3_UART_Init(void);
 /* USER CODE BEGIN Prototypes */
 void Uart_RxAgain(UART_HandleTypeDef *huart);
 void Uart_ProcessCommand(void);
+void FireWater_Send3(float ch1, float ch2, float ch3);
+void Plot_Send(float ch0, float ch1, float ch2, float ch3);
+void Plot_SendN(const float *channels, uint16_t count);
 /* USER CODE END Prototypes */
 
 #ifdef __cplusplus

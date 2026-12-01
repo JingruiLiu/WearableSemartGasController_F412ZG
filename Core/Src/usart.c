@@ -30,7 +30,9 @@
 #define ARRAY_SIZE(a)  (sizeof(a) / sizeof((a)[0]))
 #endif
 
-#define RX_BUF_LEN		128U
+#define RX_BUF_LEN			128U
+#define UART_TX_TIMEOUT_MS	100U
+#define PLOT_MAX_CH			8U     /* max plotted channels, excluding the timestamp */
 
 static uint8_t rx_buf[RX_BUF_LEN];        /* HAL idle-reception target (ISR-filled) */
 static char cmd_line[RX_BUF_LEN];         /* null-terminated copy handed to the main loop */
@@ -53,7 +55,7 @@ void MX_USART1_UART_Init(void)
 
   /* USER CODE END USART1_Init 1 */
   huart1.Instance = USART1;
-  huart1.Init.BaudRate = 9600;
+  huart1.Init.BaudRate = 115200;
   huart1.Init.WordLength = UART_WORDLENGTH_8B;
   huart1.Init.StopBits = UART_STOPBITS_1;
   huart1.Init.Parity = UART_PARITY_NONE;
@@ -220,7 +222,7 @@ void Uart_RxAgain(UART_HandleTypeDef *huart)
  */
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef *huart, uint16_t Size)
 {
-	if (huart->Instance == USART3) {
+	if (huart->Instance == USART1) {   /* commands arrive on USART1 (the GUI/adapter port) */
 		if (cmd_ready == 0U) {   /* don't clobber a command the main loop hasn't read yet */
 			uint16_t n = (Size < RX_BUF_LEN) ? Size : (uint16_t)(RX_BUF_LEN - 1U);
 			memcpy(cmd_line, rx_buf, n);
@@ -254,6 +256,7 @@ static void cmd_set_egco2(const char *args)
 		printf("[Cmd Error: SetEGCO2 expects a number]\r\n");
 		return;
 	}
+	Set_PID_Sweep();
 	Set_tEGCO2(value);
 	printf("Target EGCO2 = %.3f mmHg\r\n", value);
 }
@@ -264,8 +267,8 @@ static void cmd_set_pid(const char *args)
 	float Kp = strtof(args, &end);
 	float Ki = strtof(end, &end);
 	float Kd = strtof(end, NULL);
-	PID_Flow_Init(Kp, Ki, Kd);
-	printf("Flow PID updated: Kp=%.3f Ki=%.3f Kd=%.3f\r\n", Kp, Ki, Kd);
+	PID_Sweep_Init(Kp, Ki, Kd);
+	printf("Sweep PID updated: Kp=%.3f Ki=%.3f Kd=%.3f\r\n", Kp, Ki, Kd);
 }
 
 static void cmd_auto_sweep(const char *args)
@@ -319,5 +322,48 @@ void Uart_ProcessCommand(void)
 	}
 
 	cmd_ready = 0U;   /* release the buffer for the next command */
+}
+
+void FireWater_Send3(float ch1, float ch2, float ch3)
+{
+	printf("%f, %f, %f\n", ch1, ch2, ch3);
+}
+
+/* ---- Real-time plot output (Synex JustFloat) -------------------------------
+ * Sends one JustFloat frame on USART1 (dedicated to Synex, separate from the
+ * printf() log on USART3): [ timestamp_s, ch0, ch1, ... ] as little-endian
+ * float32, followed by the 4-byte tail 0x7F800000.
+ *
+ * Channel 0 is the timestamp in seconds (HAL_GetTick()/1000) - select it in
+ * Synex as the curve's X channel source (X 通道源, X-axis unit = s) for a true
+ * device-time axis immune to send jitter. Expandable: Plot_SendN() takes any
+ * channel count up to PLOT_MAX_CH. */
+void Plot_SendN(const float *channels, uint16_t count)
+{
+	if (count > PLOT_MAX_CH) {
+		count = PLOT_MAX_CH;
+	}
+
+	/* frame layout: [timestamp][channels...][tail]; tail reuses one 4-byte slot */
+	float frame[1U + PLOT_MAX_CH + 1U];
+	const uint32_t tail = 0x7F800000u;
+
+	frame[0] = (float)HAL_GetTick() / 1000.0f;        /* channel 0 = timestamp [s] */
+	memcpy(&frame[1], channels, (size_t)count * sizeof(float));
+	memcpy(&frame[1U + count], &tail, sizeof(tail));  /* JustFloat frame terminator */
+
+	uint16_t nbytes = (uint16_t)((1U + count + 1U) * sizeof(float));
+	(void)HAL_UART_Transmit(&huart1, (uint8_t *)frame, nbytes, UART_TX_TIMEOUT_MS);
+}
+
+void Plot_Send(float ch0, float ch1, float ch2, float ch3)
+{
+	float channels[4] = { ch0, ch1, ch2, ch3 };
+	Plot_SendN(channels, 4U);
+}
+
+void ESP_Send()
+{
+
 }
 /* USER CODE END 1 */

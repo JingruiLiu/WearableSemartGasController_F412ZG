@@ -9,7 +9,7 @@
 ../STC_DEVICE/Src/stc3x_i2c.c:174:9:stc3x_measure_gas_concentration_raw	48	static
 ../STC_DEVICE/Src/stc3x_i2c.c:197:9:stc3x_forced_recalibration	40	static
 ../STC_DEVICE/Src/stc3x_i2c.c:214:9:stc3x_enable_automatic_self_calibration	32	static
-../STC_DEVICE/Src/stc3x_i2c.c:229:9:stc3x_disable_automatic_self_calibration	24	static
+../STC_DEVICE/Src/stc3x_i2c.c:229:9:stc3x_disable_automatic_self_calibration	32	static
 ../STC_DEVICE/Src/stc3x_i2c.c:244:9:stc3x_prepare_read_state	32	static
 ../STC_DEVICE/Src/stc3x_i2c.c:259:9:stc3x_read_sensor_state	40	static
 ../STC_DEVICE/Src/stc3x_i2c.c:278:9:stc3x_write_sensor_state	40	static

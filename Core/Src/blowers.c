@@ -85,5 +85,5 @@ void Act_Blower(Blower_NumTypeDef BlowerNum)
 
 	__HAL_TIM_SET_COMPARE(&htim1, channel, BlowerRate);
 
-	printf("[Blower M%d Sweep is %lu] \r\n", BlowerNum, (unsigned long)BlowerRate);
+//	printf("[Blower M%d Sweep is %lu] \r\n", BlowerNum, (unsigned long)BlowerRate);
 }

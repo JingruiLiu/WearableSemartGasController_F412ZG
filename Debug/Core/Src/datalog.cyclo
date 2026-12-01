@@ -1,0 +1,11 @@
+../Core/Src/datalog.c:50:17:ring_count	1
+../Core/Src/datalog.c:56:16:rtc_read	4
+../Core/Src/datalog.c:72:18:open_session_file	5
+../Core/Src/datalog.c:101:18:write_header	3
+../Core/Src/datalog.c:137:11:Log_Start	4
+../Core/Src/datalog.c:174:6:Log_Sample	3
+../Core/Src/datalog.c:201:6:Log_Task	7
+../Core/Src/datalog.c:248:11:Log_Stop	3
+../Core/Src/datalog.c:269:13:Log_FileName	1
+../Core/Src/datalog.c:274:6:Log_GetStats	4
+../Core/Src/datalog.c:282:6:Log_Report	3

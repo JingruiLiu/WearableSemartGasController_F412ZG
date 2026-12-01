@@ -12,7 +12,7 @@
 
 // Offset and scale factors from data sheet (SFM3400)
 #define OFFSET_FLOW   32768.0F   // offset flow
-#define SCALE_FLOW    800.0F     // scale factor flow
+#define SCALE_FLOW    850.0F     // scale factor flow
 
 
 //== SFM Code ===================================================================
@@ -48,8 +48,6 @@ float Get_Flow(uint16_t *sensor_error)
 	}
 
 	*sensor_error = (uint16_t)error;   // report to the caller so the loop can hold-last on fault
-
-	HAL_Delay(10);			// wait 10ms
 
 	return flow;
 }

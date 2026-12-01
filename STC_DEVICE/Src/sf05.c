@@ -34,7 +34,7 @@ etError SF05_WriteCommand(etCommands cmd){
 	data[1] = cmd & 0xFF; // lower 8 bits
 
 	// Send the command using HAL I2C
-	if (HAL_I2C_Master_Transmit(&hi2c2, SFM_ADR << 1, data, 2, HAL_MAX_DELAY) != HAL_OK) {
+	if (HAL_I2C_Master_Transmit(&hi2c1, SFM_ADR << 1, data, 2, HAL_MAX_DELAY) != HAL_OK) {
 		error = ACK_ERROR; // Set error if transmit fails
 	} else {
 		error = NO_ERROR;
@@ -54,7 +54,7 @@ etError SF05_ReadCommandResult(uint16_t *result){
   uint8_t  buffer[3]; // buffer to hold the received bytes
 
   // Read two data bytes and one checksum byte using HAL I2C
-  if (HAL_I2C_Master_Receive(&hi2c2, (SFM_ADR << 1), buffer, 3, HAL_MAX_DELAY) != HAL_OK) {
+  if (HAL_I2C_Master_Receive(&hi2c1, (SFM_ADR << 1), buffer, 3, HAL_MAX_DELAY) != HAL_OK) {
     return ACK_ERROR; // Set error if receive fails
   }
 

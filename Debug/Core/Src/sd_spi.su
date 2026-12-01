@@ -1,0 +1,16 @@
+../Core/Src/sd_spi.c:63:16:SD_Xfer	32	static
+../Core/Src/sd_spi.c:73:13:SD_SetPrescaler	16	static
+../Core/Src/sd_spi.c:83:13:SD_Deselect	8	static
+../Core/Src/sd_spi.c:90:18:SD_WaitReady	24	static
+../Core/Src/sd_spi.c:103:18:SD_Select	8	static
+../Core/Src/sd_spi.c:118:16:SD_SendCmd	24	static
+../Core/Src/sd_spi.c:139:16:SD_SendACmd	16	static
+../Core/Src/sd_spi.c:146:18:SD_RxDataBlock	40	static
+../Core/Src/sd_spi.c:176:13:SD_DecodeCapacity	40	static
+../Core/Src/sd_spi.c:204:18:SD_ReadRegister	24	static
+../Core/Src/sd_spi.c:225:11:SD_Init	40	static
+../Core/Src/sd_spi.c:335:11:SD_ReadBlock	24	static
+../Core/Src/sd_spi.c:363:11:SD_WriteBlock	32	static
+../Core/Src/sd_spi.c:410:16:SD_GetInfo	4	static
+../Core/Src/sd_spi.c:415:13:SD_StatusName	16	static
+../Core/Src/sd_spi.c:433:6:SD_Probe	56	static

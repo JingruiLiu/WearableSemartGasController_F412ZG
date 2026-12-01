@@ -233,7 +233,7 @@ int16_t stc3x_disable_automatic_self_calibration() {
     local_offset =
         sensirion_i2c_add_command16_to_buffer(buffer_ptr, local_offset, 0x3f6e);
     local_error =
-        sensirion_i2c_write_data(_i2c_address, buffer_ptr, local_offset);
+    	HAL_I2C_Master_Transmit(&CO2_I2C_HANDLE, (_i2c_address << 1), buffer_ptr, local_offset, 100);
     if (local_error != NO_ERROR) {
         return local_error;
     }

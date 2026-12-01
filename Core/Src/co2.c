@@ -93,11 +93,11 @@ void EGCO2_init(STC_AddrTypeDef location)
    *   * 0x0012: CO₂ in N₂ for range in 0 to 40 vol%
    *   * 0x0013: CO₂ in air for range in 0 to 40 vol%
  */
-  error = stc3x_set_binary_gas(0x0001);
+  error = stc3x_set_binary_gas(0x0013);
   if (error) {
 	  printf("set gas binary error: %i\r\n", error);
   } else {
-	  printf("Set binary gas to 0x0001\r\n");
+	  printf("Set binary gas to 0x0013\r\n");
   }
 
   error = stc3x_enable_weak_filter();
@@ -105,10 +105,15 @@ void EGCO2_init(STC_AddrTypeDef location)
 	  printf("error executing enable_weak_filter(): %i\n", error);
   }
 
-  error = stc3x_forced_recalibration(0);
-  if (error != NO_ERROR) {
-	  printf("error executing forced calibration: %i\n", error);
-  }
+  error = stc3x_enable_strong_filter();
+   if (error != NO_ERROR) {
+ 	  printf("error executing enable_strong_filter(): %i\n", error);
+   }
+
+//  error = stc3x_forced_recalibration(0);
+//  if (error != NO_ERROR) {
+//	  printf("error executing forced calibration: %i\n", error);
+//  }
 }
 
 
@@ -118,7 +123,8 @@ float Get_CO2(STC_AddrTypeDef location, uint16_t *sensor_error)
   uint16_t  gas_ticks;
   uint16_t 	temperature_ticks;
 
-  float gas = 0.0f;   // safe default: returned if the measurement fails (see A1)
+  float gas_100 = 0.0f;
+  float gas_mmHg = 0.0f;   // safe default: returned if the measurement fails (see A1)
   float STC_temp;
   uint16_t lo = 0;
 
@@ -169,19 +175,18 @@ float Get_CO2(STC_AddrTypeDef location, uint16_t *sensor_error)
 	  printf("%s Error: %i\r\n", SensorName, error);
 	  printf("Local offset: %i\r\n", lo);
   } else {
-	  gas = 100.0f * ((float)gas_ticks - 16384.0f) / 32768.0f;
+	  gas_100 = 100.0f * ((float)gas_ticks - 16384.0f) / 32768.0f;
 	  STC_temp = (float)temperature_ticks / 200.0f;
-	  printf("%s: %f - Temperature: %f\r\n", SensorName, gas, STC_temp);
-//	  printf("%f\r\n", (gas - 1.1) * 740/100);
-	  printf("%f\r\n", (gas) * abs_pressure * 750.1f / 100.0f);
+	  printf("%s: %f - Temperature: %f\r\n", SensorName, gas_100, STC_temp);
+	  gas_mmHg = (gas_100) * abs_pressure * 760.1f / 100.0f;
+	  printf("EGCO2: %f mmHg\r\n", gas_mmHg);
   }
 
 //  printf("------------------------------------------------\r\n");
 
   *sensor_error = error;   // report to the caller so the control loop can hold-last on fault
 
-  HAL_Delay(10);
-  return gas;
+  return gas_100;
 
 }
 
