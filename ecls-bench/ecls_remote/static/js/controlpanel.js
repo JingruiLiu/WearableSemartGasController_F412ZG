@@ -121,6 +121,12 @@ class Widget {
     this.confirmedKey = null;    // which log entry's "confirmed" we are showing (or have hidden)
     this.confirmedTimer = null;
     this.root = el("div", `ctl ctl-${c.kind.toLowerCase()}`);
+    // Locked, its inputs are disabled and disabled inputs report no clicks: a layer over the
+    // control (CSS .ctl.locked::after) takes the click, and this says why nothing happens.
+    this.root.addEventListener("click", (e) => {
+      if (!this.root.classList.contains("locked") || e.target !== this.root) return;
+      this.panel.toast?.(this.panel.replay ? "Controls are disabled during replay" : "Controls must be unlocked to proceed", 3000);
+    });
     if (device) this.root.append(el("div", "ctl-device", device));
     const head = el("div", "ctl-head");
     head.append(el("span", "ctl-label", c.label));

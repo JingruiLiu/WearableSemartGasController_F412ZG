@@ -336,6 +336,8 @@ dialog.help::backdrop { background: rgb(0 0 0 / 0.35); }
 .toast { position: fixed; z-index: 70; left: 50%; bottom: 72px; transform: translateX(-50%); padding: 8px 14px;
          border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); }
 .toast[hidden] { display: none; }
+.toast { transition: opacity 0.4s ease; }
+.toast.fading { opacity: 0; }
 .btn.note-btn { background: transparent; color: var(--warn); border-color: var(--warn); }
 .picking-time .grid-stack .u-over { cursor: crosshair !important; }
 .picking-time .plot { outline: 2px dashed var(--warn); outline-offset: -2px; }
@@ -460,7 +462,7 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .gauge { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 8px 8px 6px; }
 .gauge svg { display: block; width: 100%; flex: 1; min-height: 0; }
 .g-target { stroke: var(--target); stroke-width: 3; stroke-linecap: round; }
-.g-target-text { fill: var(--muted); font: 10px var(--num); font-variant-numeric: tabular-nums; text-anchor: middle; }
+.g-target-text { fill: var(--muted); font: 11px var(--num); font-variant-numeric: tabular-nums; text-anchor: middle; }
 .g-track { fill: none; stroke: var(--grid); stroke-width: 10; stroke-linecap: round; }
 .g-value { fill: none; stroke-width: 10; stroke-linecap: round; }
 .g-tick { stroke: var(--muted); stroke-width: 1.5; }
@@ -469,7 +471,7 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .g-hub { fill: var(--text); }
 .g-reading { fill: var(--text); font: 600 17px var(--num); font-variant-numeric: tabular-nums; text-anchor: middle; }
 .g-range { fill: var(--warn); font: 600 10px var(--font); text-anchor: middle; }
-.g-name { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; margin-top: -4px; }
+.g-name { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; margin-top: 2px; }
 .gauge.stale .g-reading, .gauge.stale .g-needle, .gauge.stale .g-hub { fill: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .g-needle { transition: none; } }
 
@@ -788,3 +790,22 @@ body.dragging-channel .new-spot { pointer-events: none; }
 .pl-eye svg { width: 14px; height: 14px; }
 .graph-all-hidden { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: 13px;
                     border: 1px dashed var(--border); border-radius: 8px; }
+
+/* Locked controls: a layer over the control takes clicks (and says it's locked, app.js). */
+.ctl.locked { position: relative; }
+.ctl.locked::after { content: ""; position: absolute; inset: 0; cursor: not-allowed; border-radius: inherit; }
+/* "Choose channels" while the list is already open: a short highlight shows where it is. */
+@keyframes ch-pulse { 0%, 100% { box-shadow: none; } 30% { box-shadow: 0 0 0 3px var(--accent); } }
+.chpanel.pulse { animation: ch-pulse 1.2s ease; }
+@media (prefers-reduced-motion: reduce) { .chpanel.pulse { animation: none; outline: 3px solid var(--accent); } }
+
+/* ⚙ on the widget's top-right corner (outside edit mode); while editing it sits left of the ×. */
+.w-settings { top: -8px; right: -8px; }
+.editing-layout .w-settings { top: -6px; right: 20px; }
+.grid-stack > .grid-stack-item:hover > .grid-stack-item-content { overflow: visible; }   /* room for the ⚙ */
+/* Popups with a title row and a close button. */
+.pop-head { display: flex; align-items: flex-start; gap: 8px; }
+.pop-head h3 { flex: 1; }
+.pop-close { flex: none; width: 24px; height: 24px; margin: -4px -6px 0 0; padding: 0; border: 0; border-radius: 6px;
+             background: none; color: var(--muted); font: 600 18px/1 var(--font); cursor: pointer; }
+.pop-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }

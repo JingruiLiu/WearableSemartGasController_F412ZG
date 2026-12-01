@@ -55,11 +55,19 @@ def _cloud_folders() -> list:
     for var in ("OneDrive", "OneDriveCommercial"):          # Windows
         if os.environ.get(var):
             found.append(("OneDrive", Path(os.environ[var])))
-    seen, out = set(), []
+    # One shortcut per account: a team Dropbox shows up both as the folder the app reports (the
+    # member's own folder) and as its root in CloudStorage, one inside the other. Keep the first
+    # found (the app's own report comes first) and drop folders of the same service that
+    # contain it or are inside it. Symlinks (~/Dropbox-… -> CloudStorage) count as the same folder.
+    kept, out = [], []
     for label, p in found:
-        if p.is_dir() and str(p) not in seen:
-            seen.add(str(p))
-            out.append({"label": label, "path": str(p)})
+        if not p.is_dir():
+            continue
+        real = p.resolve()
+        if any(lab == label and (real == q or real.is_relative_to(q) or q.is_relative_to(real)) for lab, q in kept):
+            continue
+        kept.append((label, real))
+        out.append({"label": label, "path": str(p)})
     return out
 
 

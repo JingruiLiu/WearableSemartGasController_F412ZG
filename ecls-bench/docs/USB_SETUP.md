@@ -130,9 +130,9 @@ Names, units, sections and this default screen come from the device's setup file
   widget goes where you clicked. Or drag a channel onto empty space, or onto a plot to add a
   line with the same unit. Drag widgets to move, their edges to resize, × to remove, ⚙ for
   style, lines, target, colours and title. **Done** saves it.
-- **+ Graph** adds a graph tab: any channels on one plot, each unit on its own axis. Add lines
-  with + in the channel list; the eye on a line's chip hides it for now, × takes it off.
-- To hide a line on a dashboard plot for now, click its name in the plot's legend.
+- **+ Graph** (in Edit layout) adds a graph tab: any channels on one plot, each unit on its own
+  axis. Add lines with + in the channel list; the eye on a line's chip hides it for now, × takes it off.
+- To hide a line on a dashboard plot for now, press the eye next to its name in the legend.
 - Mouse wheel over a plot moves through time (also when zoomed); drag zooms in; − / + next to
   Window or Ctrl/⌘ + scroll zoom out and in. Click a colour square to change a colour.
 - One device at a time: disconnect one (Links) before connecting another.

@@ -79,7 +79,7 @@ export class Workspace {
       onRemove: (ref) => this.graphEdit((ws) => { ws.lines = ws.lines.filter((r) => r !== ref); }),
       onDrop: (ref) => this.addChannel(ref),
       onColor: (ref, anchor) => this.openColors(null, anchor, [ref]),
-      onOpenChannels: () => this.hooks.channels.setOpen(true),
+      onOpenChannels: () => this.hooks.channels.reveal(),
       palette: () => this.palette().slice(0, 8),
     });
     this.spot = el("button", "new-spot");
@@ -319,12 +319,13 @@ export class Workspace {
     const ws = this.active();
     const graph = ws.kind === "graph";
     this.hooks.channels.setContext({
+      graphOnly: graph,
       canAdd: !this.replay && (graph || this.editing),
       onScreen: refsOn(ws),
       hint: this.replay ? "Showing a recording." :
         graph ? "Press + or drag a channel onto the graph. Any unit: each gets its own axis." :
         this.editing ? "Drag onto empty space for a new widget, or onto a plot to add a line (same unit). + adds a widget." :
-        "Live values. To add widgets press Edit layout, or open a graph tab (+ Graph).",
+        "Live values. To add widgets or graph tabs, press Edit layout.",
     });
   }
 
@@ -373,9 +374,9 @@ export class Workspace {
         this.render();
         if (this.saved && !this.replay) this.scheduleSave();
       });
-      t.addEventListener("dblclick", () => { if (!this.replay && (graph || this.editing)) this.rename(w); });
+      t.addEventListener("dblclick", () => { if (!this.replay && this.editing) this.rename(w); });
       tabs.append(t);
-      const deletable = !this.replay && all.length > 1 && (graph || this.editing);
+      const deletable = !this.replay && all.length > 1 && this.editing;
       if (deletable) {
         const x = el("button", "ws-del", "×");
         x.type = "button";
@@ -385,7 +386,7 @@ export class Workspace {
         tabs.append(x);
       }
     }
-    if (!this.replay) {
+    if (this.editing) {                       // adding tabs is a layout change: only while editing
       const g = el("button", "ws-tab ws-new", "+ Graph");
       g.type = "button";
       g.title = "A new graph tab: any channels on one plot, each unit on its own axis";
@@ -487,7 +488,7 @@ export class Workspace {
     const ws = this.active();
     const ch = this.catalog.channels.get(ref), ctl = this.catalog.controls.get(ref);
     if (ws.kind === "graph") {
-      if (!ch) return this.hooks.toast("Controls can't go on a graph: add them to a dashboard tab.");
+      if (!ch || ch.kind === "MODE" || ch.kind === "SW") return this.hooks.toast("Only values that change over time can go on a graph.");
       if (ws.lines.includes(ref)) return this.hooks.toast(`${ch.label} is already on this graph.`);
       this.graphEdit((w) => { w.lines.push(ref); });
       return;
@@ -564,13 +565,20 @@ export class Workspace {
   }
 
   // ------------------------------------------------------------- widget settings (⚙)
-  openSettings(iid) {
+  // keepAt: { top, left } = reopen where it was (after a change made in it), so it doesn't jump.
+  openSettings(iid, keepAt = null) {
     this.closeSettings();
     const n = this.nodes.get(iid), e = this.entry(iid);
     if (!n || !e) return;
-    const anchor = n.el.querySelector(".w-settings");
     const pop = el("div", "popover w-pop");
-    pop.append(el("h3", "", this.factory.title(e)));
+    const head = el("div", "pop-head");
+    const close = el("button", "pop-close", "×");
+    close.type = "button";
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close settings");
+    close.addEventListener("click", () => this.closeSettings());
+    head.append(el("h3", "", this.factory.title(e)), close);
+    pop.append(head);
     if (e.show === "control") {
       pop.append(el("p", "hint", "Which controls there are and their limits come from the device's setup file. Here you can move, resize or remove it."));
     } else {
@@ -641,7 +649,7 @@ export class Workspace {
         add.addEventListener("change", () => {
           if (add.value) this.settingsEdit(iid, (x) => Object.assign(x, addLine(x, add.value, this.catalog)));
         });
-        pop.append(add, el("p", "hint", "Other units can share a plot on a graph tab (+ Graph)."));
+        pop.append(add, el("p", "hint", "Other units can share a plot on a graph tab (Edit layout > + Graph)."));
       }
 
       // Range: a plot's y axis (automatic or fixed), a tile's bar and a gauge's scale.
@@ -713,9 +721,16 @@ export class Workspace {
     });
     pop.append(rm);
     document.body.append(pop);
-    const r = anchor.getBoundingClientRect();
-    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 4))}px`;
-    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth))}px`;
+    // Next to the widget's top-right corner (the ⚙ may be hidden by now: use the widget's box).
+    let top, left;
+    if (keepAt) ({ top, left } = keepAt);
+    else {
+      const r = n.el.getBoundingClientRect();
+      top = r.top + 24;
+      left = r.right - pop.offsetWidth - 4;
+    }
+    pop.style.top = `${Math.max(8, Math.min(window.innerHeight - pop.offsetHeight - 8, top))}px`;
+    pop.style.left = `${Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, left))}px`;
     this.settingsPop = pop;
     this.settingsFor = iid;
   }
@@ -730,7 +745,14 @@ export class Workspace {
     const refs = graphRefs || (e.show === "plot" ? e.lines : [e.lines[0]]);
     const own = (iid ? e.colors : ws.colors) || {};
     const pop = el("div", "popover color-pop");
-    pop.append(el("h3", "", iid ? this.factory.title(e) : ws.name));
+    const head = el("div", "pop-head");
+    const close = el("button", "pop-close", "×");
+    close.type = "button";
+    close.title = "Close";
+    close.setAttribute("aria-label", "Close");
+    close.addEventListener("click", () => this.closeSettings());
+    head.append(el("h3", "", iid ? this.factory.title(e) : ws.name), close);
+    pop.append(head);
     for (const ref of refs) {
       const c = this.catalog.channels.get(ref);
       if (!c) continue;
@@ -777,8 +799,9 @@ export class Workspace {
 
   // A change from the settings panel: apply it, and keep the panel open on the same widget.
   settingsEdit(iid, fn) {
+    const at = this.settingsPop ? { top: parseFloat(this.settingsPop.style.top), left: parseFloat(this.settingsPop.style.left) } : null;
     this.edit((l) => fn(this.entry(iid, l)));
-    if (this.entry(iid)) this.openSettings(iid);
+    if (this.entry(iid)) this.openSettings(iid, at);
   }
 
   palette() {

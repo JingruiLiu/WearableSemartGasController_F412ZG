@@ -74,22 +74,45 @@ function drawMarks(u, marks, origin) {
   if (!marks.length) return;
   const { ctx, bbox } = u;
   const dpr = devicePixelRatio;
+  const visible = marks.map((m) => ({ ...m, x: u.valToPos((m.t - origin) / 1000, "x", true) }))
+    .filter((m) => m.x >= bbox.left && m.x <= bbox.left + bbox.width);
+  if (!visible.length) return;
   ctx.save();
+  // 1. All the dashed lines first...
   ctx.lineWidth = dpr;
   ctx.setLineDash([4 * dpr, 3 * dpr]);
-  ctx.font = `500 ${10 * dpr}px ${css("--font")}`;
-  let lastLabelX = -Infinity, row = 0;
-  for (const m of marks) {
-    const x = u.valToPos((m.t - origin) / 1000, "x", true);
-    if (x < bbox.left || x > bbox.left + bbox.width) continue;
-    ctx.strokeStyle = ctx.fillStyle = m.color;
+  for (const m of visible) {
+    ctx.strokeStyle = m.color;
     ctx.beginPath();
-    ctx.moveTo(x, bbox.top);
-    ctx.lineTo(x, bbox.top + bbox.height);
+    ctx.moveTo(m.x, bbox.top);
+    ctx.lineTo(m.x, bbox.top + bbox.height);
     ctx.stroke();
-    row = x - lastLabelX < 90 * dpr ? (row + 1) % 3 : 0;      // stagger labels that would overlap
-    ctx.fillText(m.label, x + 3 * dpr, bbox.top + (10 + row * 11) * dpr);
-    lastLabelX = x;
+  }
+  // 2. ...then each label on a small tag beside its own line (never across a line): to the
+  // right of it, or to the left near the right edge; tags that would overlap go a row lower.
+  ctx.setLineDash([]);
+  ctx.font = `500 ${10 * dpr}px ${css("--font")}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";                       // uPlot leaves it right-aligned after drawing the axes
+  const padX = 4 * dpr, gap = 3 * dpr, h = 14 * dpr, rowsUsed = [];          // rowsUsed[r] = [[x0, x1], ...]
+  const bg = css("--panel");
+  for (const m of visible) {
+    const w = ctx.measureText(m.label).width + 2 * padX;
+    let x0 = m.x + gap;
+    if (x0 + w > bbox.left + bbox.width) x0 = m.x - gap - w;
+    let r = 0;
+    while ((rowsUsed[r] || []).some(([a, b]) => x0 < b + gap && x0 + w > a - gap) && r < 4) r++;
+    (rowsUsed[r] ||= []).push([x0, x0 + w]);
+    const y = bbox.top + 2 * dpr + r * (h + 2 * dpr);
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = m.color;
+    ctx.lineWidth = dpr;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x0, y, w, h, 3 * dpr) : ctx.rect(x0, y, w, h);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = m.color;
+    ctx.fillText(m.label, x0 + padX, y + h / 2);
   }
   ctx.restore();
 }

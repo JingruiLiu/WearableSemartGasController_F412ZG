@@ -64,17 +64,23 @@ function promptDialog(title, detail, value = "", okLabel = "OK") {
   }, { once: true }));
 }
 
-// Short messages at the bottom of the screen (what an action just did).
-let toastTimer;
-function toast(text) {
+// Short messages at the bottom of the screen: shown for `ms`, then they fade out.
+let toastTimer, toastFade;
+function toast(text, ms = 4500) {
   const t = $("toast");
   t.textContent = text;
-  t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, 4500);
+  clearTimeout(toastFade);
+  t.hidden = false;
+  t.classList.remove("fading");
+  toastTimer = setTimeout(() => {
+    t.classList.add("fading");                                  // CSS fades it out
+    toastFade = setTimeout(() => { t.hidden = true; t.classList.remove("fading"); }, 400);
+  }, ms);
 }
 
 const panel = new ControlPanel(sendRequest, confirmDialog);
+panel.toast = toast;
 const dashboard = new Dashboard({
   window: $("window"), pause: $("pause"), zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), toast, confirm: confirmDialog,
   banner: $("view-banner"), bannerText: $("vb-text"), bannerZoom: $("vb-zoom"), bannerLive: $("vb-live"),

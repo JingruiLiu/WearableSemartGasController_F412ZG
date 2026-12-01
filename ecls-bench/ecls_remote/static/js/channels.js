@@ -14,6 +14,9 @@ export const DRAG_TYPE = "application/x-ecls-ref";
 // The channel being dragged: a drop target can only read the data on drop, but wants to show
 // "fits" / "doesn't fit" while it is dragged over.
 export const dragState = { ref: null };
+
+// Can it be drawn over time? Numbers can; a mode ("idle"/"run") or a switch can't.
+export const graphable = (c) => !!c && c.kind !== "MODE" && c.kind !== "SW";
 const STALE_MS = 3000;
 
 // Controls aren't drawn, so they get no colour: an icon says what kind of control it is.
@@ -91,6 +94,19 @@ export class ChannelPanel {
     window.dispatchEvent(new Event("resize"));            // the plots next to it change width
   }
 
+  // "Show me the list": open it if closed, and either way make it obvious where it is
+  // (a short highlight) and put the cursor in the search box.
+  reveal() {
+    if (!this.isOpen) this.setOpen(true);
+    const p = this.els.panel;
+    p.classList.remove("pulse");
+    void p.offsetWidth;                                   // restart the highlight
+    p.classList.add("pulse");
+    clearTimeout(this.pulseTimer);
+    this.pulseTimer = setTimeout(() => p.classList.remove("pulse"), 1200);
+    this.els.search.focus();
+  }
+
   setStore(store) { this.store = store; }
 
   setCatalog(catalog) {
@@ -100,7 +116,7 @@ export class ChannelPanel {
 
   // What the current tab allows: can channels be added now, which are on it, and a one-line hint.
   setContext(ctx) {
-    const same = this.ctx.canAdd === ctx.canAdd && this.ctx.hint === ctx.hint &&
+    const same = this.ctx.canAdd === ctx.canAdd && this.ctx.hint === ctx.hint && !!this.ctx.graphOnly === !!ctx.graphOnly &&
       this.ctx.onScreen.size === ctx.onScreen.size && [...ctx.onScreen].every((r) => this.ctx.onScreen.has(r));
     this.ctx = ctx;
     if (!same) this.render();
@@ -119,7 +135,10 @@ export class ChannelPanel {
     const frag = document.createDocumentFragment();
     let shown = 0, lastDevice = -1;
     for (const t of topics(this.catalog)) {
+      // A graph tab shows numbers over time: controls and on/off or mode states can't go on it.
+      if (this.ctx.graphOnly && t.controls) continue;
       const items = t.refs.filter((ref) => {
+        if (this.ctx.graphOnly && !graphable(this.catalog.channels.get(ref))) return false;
         const c = t.controls ? this.catalog.controls.get(ref) : this.catalog.channels.get(ref);
         const hay = `${c.label} ${c.unit || ""} ${t.name} ${c.id} ${c.kind === "SP" ? "target setpoint" : ""}`.toLowerCase();
         if (q && !hay.includes(q)) return false;

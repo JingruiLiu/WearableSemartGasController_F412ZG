@@ -44,7 +44,7 @@ export class Gauge {
     this.hi = ch.max;
     this.el = document.createElement("div");
     this.el.className = "gauge";
-    const s = svg("svg", { viewBox: "0 0 200 178", role: "img", "aria-label": `${ch.label} gauge`,
+    const s = svg("svg", { viewBox: "0 0 200 180", role: "img", "aria-label": `${ch.label} gauge`,
                            preserveAspectRatio: "xMidYMid meet" }, this.el);
 
     svg("path", { d: arc(START, START + SWEEP, R), class: "g-track" }, s);
@@ -64,10 +64,11 @@ export class Gauge {
     this.needle = svg("g", { class: "g-needle" }, s);
     svg("path", { d: `M ${CX - 4} ${CY} L ${CX} ${CY - (R - 38)} L ${CX + 4} ${CY} Z` }, this.needle);
     svg("circle", { cx: CX, cy: CY, r: 6, class: "g-hub" }, s);
-    // Below the scale's end labels (they sit around CY + 25), so they never collide.
-    this.valueText = svg("text", { x: CX, y: CY + 52, class: "g-reading" }, s);
-    this.rangeText = svg("text", { x: CX, y: CY + 67, class: "g-range" }, s);
-    this.targetText = svg("text", { x: CX, y: CY + 79, class: "g-target-text" }, s);
+    // Below the scale's end labels (they sit around CY + 25), so they never collide: the reading,
+    // its target right under it, then (only when the value is off the scale) the warning.
+    this.valueText = svg("text", { x: CX, y: CY + 50, class: "g-reading" }, s);
+    this.targetText = svg("text", { x: CX, y: CY + 64, class: "g-target-text" }, s);
+    this.rangeText = svg("text", { x: CX, y: CY + (target ? 77 : 64), class: "g-range" }, s);   // no target: its place
 
     const name = document.createElement("div");
     name.className = "g-name";

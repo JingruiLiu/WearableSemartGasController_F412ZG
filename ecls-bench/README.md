@@ -1,4 +1,4 @@
-# ECLS-Remote v2.1.0
+# ECLS-Remote v2.2.0
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, a terminal, recording and replay, in a web browser. It runs on the lab PC; nothing
@@ -120,9 +120,9 @@ is refused with a list of what to fix. The same works for any other device. Form
   press + next to a channel, or drag a channel onto empty space or onto a plot (another line,
   same unit). Drag to move, drag edges to resize, × to remove, **⚙** for style, lines, target,
   colours and title. **Undo** / Ctrl+Z. **+ Tab** adds a dashboard tab. **Done** freezes it again.
-- **+ Graph** (any time) adds a graph tab: any channels on one plot against time, each unit on
-  its own axis. The eye on a line hides it for now; × takes it off. On dashboard plots, click a
-  line's name in the legend to hide it.
+- **+ Graph** (in Edit layout) adds a graph tab: any channels on one plot against time, each
+  unit on its own axis. Lines can be added any time (+ in the channel list); the eye on a line
+  hides it for now, × takes it off. On dashboard plots, the eye in the legend hides a line.
 - Widgets snap to a grid (12 columns, 40 px rows) and keep their size: changing a widget's style
   never moves the others. Resize from any edge or corner. Click a colour square to recolour.
 - **Zoom:** drag across a plot, − / + next to Window, or Ctrl/⌘ + scroll; scroll moves through
@@ -193,6 +193,14 @@ Optional after that:
 
 ## Version history
 
+- **2.2.0** (2026-11-30): polish.
+  - Tabs (+ Tab, + Graph, rename, delete) only in Edit layout; settings and colour popups have
+    a close button, stay in place after a change, and the ⚙ sits on the widget's corner.
+  - Clicking a locked control says "Controls must be unlocked to proceed" (fades after 3 s).
+  - Graph tabs: "Choose channels" always shows the list; the list only offers what can be graphed.
+  - Event labels on plots sit on tags beside their line, never across a dashed line.
+  - Gauges: the target sits right under the reading.
+  - Recording folder browser: one shortcut per Dropbox account (team Dropbox showed twice).
 - **2.1.0** (2026-11-30): changes from the v2 review (docs/REVIEW_V2.md).
   - Double-click launchers (`Start ECLS-Remote.command` / `.bat`), own app window, installable app.
   - ⚙ settings any time: add a line, Line/Target buttons, fixed range for plots/tiles/gauges;

@@ -180,6 +180,7 @@ export class RecordingUI {
     const t = this.els.toast;
     t.textContent = text;
     t.hidden = false;
+    t.classList.remove("fading");
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { t.hidden = true; }, 4000);
   }
