@@ -2,5 +2,5 @@
 ../Core/Src/co2.c:34:20:CO2_SensorName	3
 ../Core/Src/co2.c:49:6:EGCO2_init	8
 ../Core/Src/co2.c:121:7:Get_CO2	5
-../Core/Src/co2.c:198:6:HumiTemp_Init	2
-../Core/Src/co2.c:216:6:Get_TempHumi	2
+../Core/Src/co2.c:199:6:HumiTemp_Init	2
+../Core/Src/co2.c:217:6:Get_TempHumi	2

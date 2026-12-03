@@ -2,9 +2,10 @@
 ../Core/Src/ecls_device.c:45:12:set_manual_sweep	16	static
 ../Core/Src/ecls_device.c:53:12:set_sweep_mode	16	static
 ../Core/Src/ecls_device.c:63:12:set_sweep_pid	16	static
-../Core/Src/ecls_device.c:160:13:sensor_event	32	static
-../Core/Src/ecls_device.c:169:6:ecls_device_init	8	static
-../Core/Src/ecls_device.c:174:6:ecls_device_poll	32	static
-../Core/Src/ecls_device.c:201:6:ecls_port_write	16	static
-../Core/Src/ecls_device.c:206:10:ecls_port_millis	8	static
-../Core/Src/ecls_device.c:211:6:ecls_port_uid	32	static
+../Core/Src/ecls_device.c:72:12:set_flow_pid	16	static
+../Core/Src/ecls_device.c:181:13:sensor_event	32	static
+../Core/Src/ecls_device.c:190:6:ecls_device_init	8	static
+../Core/Src/ecls_device.c:195:6:ecls_device_poll	32	static
+../Core/Src/ecls_device.c:222:6:ecls_port_write	16	static
+../Core/Src/ecls_device.c:227:10:ecls_port_millis	8	static
+../Core/Src/ecls_device.c:232:6:ecls_port_uid	32	static

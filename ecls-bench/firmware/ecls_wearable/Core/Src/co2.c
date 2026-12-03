@@ -182,6 +182,7 @@ float Get_CO2(STC_AddrTypeDef location, uint16_t *sensor_error)
 	  gas_mmHg = (gas_100) * abs_pressure * 760.1f / 100.0f;
 	  printf("EGCO2: %f mmHg\r\n", gas_mmHg);
 	  ECLS.co2 = gas_100;                      /* ECLS-Remote: report */
+	  ECLS.humi = humidity;
 	  ECLS.temp = STC_temp;
   }
 
