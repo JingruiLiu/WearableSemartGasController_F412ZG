@@ -8,6 +8,17 @@ import { autoScale } from "./layoutmodel.js";
 import { lowerBound } from "./store.js";
 
 const STALE_MS = 3000;
+const UNIT_K = 0.42;                // the unit is this fraction of the number's size...
+const UNIT_MIN = 11;                // ...but never smaller than this (px)
+const NUM_MIN = 12, NUM_MAX = 220;  // the number's size range (px)
+const LINE_K = 1.15;                // line height of the number
+
+let measureCtx = null;              // one canvas for measuring text, shared by all tiles
+function textWidth(text, font) {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
 const AUTO_WINDOW_MS = 60_000;      // automatic scales follow the last minute of values
 
 // Recent values of a channel, for an automatic scale. Returns [lo, hi] or the current one.
@@ -49,7 +60,36 @@ export class Tile {
     this.target = tile.querySelector(".tile-target");
     this.targetNum = tile.querySelector(".tile-target .num");
     this.staleNote = tile.querySelector(".tile-stale");
+    this.unit = tile.querySelector(".tile-value .unit");
+    this.head = tile.querySelector(".tile-head");
+    this.fitFor = "";
+    // The number (and its unit) fill the tile: fitted to its width and height whenever the
+    // tile is resized or the number gets longer/shorter (not on every new value).
+    this.resizer = new ResizeObserver(() => this.fit(true));
+    this.resizer.observe(tile);
     this.update();
+  }
+
+  fit(force = false) {
+    const text = this.value.textContent;
+    const shape = text.replace(/\d/g, "0");            // tabular figures: only the length matters
+    if (!force && shape === this.fitFor) return;
+    const box = this.el;
+    if (!box.isConnected || !box.clientWidth) return;
+    this.fitFor = shape;
+    const cs = getComputedStyle(box);
+    const w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+    let h = box.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - this.head.offsetHeight;
+    for (const x of [this.target, this.staleNote]) h -= x.offsetHeight;     // 0 when hidden
+    const family = getComputedStyle(this.value).fontFamily;
+    const unit = this.unit.textContent;
+    // Widths at 100px; text width grows in proportion to the font size.
+    const numW = textWidth(shape, `600 100px ${family}`);
+    const unitW = unit ? textWidth(" " + unit, `400 ${100 * UNIT_K}px ${family}`) : 0;
+    let size = Math.min((w * 100) / (numW + unitW), (h - 4) / LINE_K);
+    size = Math.max(NUM_MIN, Math.min(NUM_MAX, Math.floor(size)));
+    this.value.style.fontSize = `${size}px`;
+    this.unit.style.fontSize = `${Math.max(UNIT_MIN, Math.round(size * UNIT_K))}px`;
   }
 
   update() {
@@ -59,16 +99,18 @@ export class Tile {
     const stale = !last || Date.now() - last.t > STALE_MS;
     this.value.textContent = stale ? "– –" : fmt(last.v);
     this.el.classList.toggle("stale", stale);
-    this.staleNote.hidden = !(stale && last);
+    if (this.staleNote.hidden !== !(stale && last)) { this.staleNote.hidden = !(stale && last); this.fitFor = ""; }
 
     if (this.g.target) {
       const lt = this.store.latest(this.g.target.sid, this.g.target.id);
       this.targetNum.textContent = `${fmt(lt && lt.v)}${this.g.target.unit ? " " + this.g.target.unit : ""}`;
     }
+    this.fit();
 
   }
 
   destroy() {
+    this.resizer.disconnect();
     this.el.remove();
   }
 }

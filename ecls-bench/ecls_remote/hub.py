@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__, config, controls
-from .layouts import LayoutStore
+from .layouts import LayoutStore, ScreenStore
 from .awake import keep_awake
 from .recorder import Recording, recover_unfinished
 from .settings import Settings, list_dir, make_dir, shortcuts
@@ -44,6 +44,7 @@ class Hub:
         self.armed_until = 0.0          # monotonic time; 0 = locked
         self.log_dir = log_dir if log_dir is not None else Path.cwd() / "logs"
         self.layouts = LayoutStore(self.log_dir.parent / "layouts")
+        self.screens = ScreenStore(self.log_dir.parent / "screens")    # startup screens
         self.settings = Settings(self.log_dir.parent / "ecls-remote-settings.json")
         self.default_rec_root = self.log_dir.parent / "recordings"
         # Device configs: built-in ones plus those uploaded from the page (saved in configs/).
@@ -510,7 +511,17 @@ class Hub:
                 await self.broadcast(self._rec_msg())
         elif kind == "layout_get":
             key = str(msg.get("key", ""))
-            await self._send(ws, {"type": "layout", "key": key, "layout": self.layouts.load(key)})
+            await self._send(ws, {"type": "layout", "key": key, "layout": self.layouts.load(key),
+                                  "startup": self.screens.startup(key)})
+        elif kind == "screen_save":
+            # Edit layout > Save as startup screen: this arrangement becomes what the device's
+            # page starts with (on any browser of this PC) and what Reset layout returns to.
+            key = str(msg.get("key", ""))
+            err = self.screens.save(key, str(msg.get("name", "")), msg.get("layout"))
+            await self._send(ws, {"type": "screen_saved", "key": key, "ok": not err, "reason": err})
+            if not err:
+                for c in list(self.clients):
+                    await self._send(c, {"type": "startup", "key": key, "startup": self.screens.startup(key)})
         elif kind == "layout_save":
             key = str(msg.get("key", ""))
             if msg.get("layout") is None:

@@ -126,7 +126,18 @@
       <div class="layout-tools">
         <button type="button" class="btn ghost" id="layout-undo" hidden title="Undo (Ctrl+Z / ⌘Z)">↶ Undo</button>
         <button type="button" class="btn ghost" id="layout-redo" hidden title="Redo (Ctrl+Shift+Z / ⌘⇧Z)">↷ Redo</button>
-        <button type="button" class="btn ghost" id="layout-reset" hidden>Reset layout</button>
+        <button type="button" class="btn ghost" id="layout-reset" hidden
+                title="Back to this device's startup screen (or the automatic one)">Reset layout</button>
+        <div class="screen-menu" id="screen-menu" hidden>
+          <button type="button" class="btn ghost" id="screen-btn" aria-haspopup="true" aria-expanded="false"
+                  title="Screen files: load one, download this one, or make it the startup screen">Screen ▾</button>
+          <div class="screen-pop" id="screen-pop" role="menu" hidden>
+            <button type="button" role="menuitem" id="screen-load">Load screen file…</button>
+            <button type="button" role="menuitem" id="screen-download">Download screen file</button>
+            <button type="button" role="menuitem" id="screen-startup">Make this the startup screen</button>
+          </div>
+          <input type="file" id="screen-file" accept=".json,application/json" hidden>
+        </div>
         <button type="button" class="btn ghost" id="layout-edit"
                 title="Add, move, resize and remove widgets; add tabs. Saved for this device.">Edit layout</button>
       </div>
@@ -386,6 +397,11 @@
           with the others); click it and pick a channel or control. Or drag a channel from the
           Channels list onto empty space, or onto a plot (another line, same unit). <b>Undo</b> or
           Ctrl+Z steps back. <b>Done</b> saves it for this device. A control can be on several tabs.</li>
+        <li><b>Free placement:</b> a widget stays where you drop it, on the grid's columns and rows,
+          so you can leave empty space on purpose. Widgets only move aside when you drop something
+          on top of them.</li>
+        <li><b>Value tiles</b> scale their number and unit to the tile: make a tile bigger (wider
+          <i>and</i> taller) for a bigger number. A long number in a narrow tile gets smaller to fit.</li>
         <li><b>Tabs</b> (in Edit layout): <b>+ Tab</b>, <b>+ Graph</b>, × to delete, double-click a tab's
           name to rename it right there.</li>
         <li>A <b>graph tab</b> is one big plot with any channels, each unit on its own axis. Add lines
@@ -393,6 +409,17 @@
         <li><b>One setup file per device:</b> Links &gt; Device config &gt; <b>Download</b> saves the
           device's channels, controls and this screen in one file; <b>Upload…</b> on another PC gives
           the same screen. <b>Reset layout</b> goes back to the file's screen.</li>
+        <li><b>Startup screen:</b> what a device's page looks like before anything is arranged for it on
+          this PC. The ECLS wearable comes with one (three tabs: <i>WSR#1 In-Vitro LabView</i>,
+          <i>Control</i>, <i>Tab 3</i>). <b>Reset layout</b> goes back to it. It's matched by the device's
+          name, so it still applies after the firmware changes; a screen arranged on this PC is kept
+          per firmware version, so after reflashing a changed channel table the page starts from the
+          startup screen again.</li>
+        <li><b>Screen ▾</b> (in Edit layout), for the whole arrangement, every tab:
+          <b>Load screen file…</b> replaces it with one from a file (Undo goes back),
+          <b>Download screen file</b> saves it as a file to share or keep, and
+          <b>Make this the startup screen</b> makes it the startup screen on this PC (kept in
+          <code>screens/</code> next to <code>logs/</code>; it wins over the built-in one).</li>
       </ul>
 
       <h3>6. Record, take notes, replay</h3>

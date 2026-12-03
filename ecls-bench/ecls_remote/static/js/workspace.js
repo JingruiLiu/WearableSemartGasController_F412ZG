@@ -61,6 +61,7 @@ export class Workspace {
     this.hooks = hooks;
     this.catalog = null;
     this.defaults = null;         // () => the device's default layout
+    this.startup = null;          // the device's startup screen (screens/ on the PC), if it has one
     this.nodes = new Map();       // widget id -> { el, body, inst, sig, fit, observer } (built once, moved between tabs)
     this.key = null;
     this.layout = null;
@@ -74,7 +75,9 @@ export class Workspace {
                                   // only (Edit layout works), never saved; leaving replay forgets it
     this.pendingSpot = null;      // { x, y, w, h }: where the next added widget goes (clicked empty space)
     this.grid = GridStack.init({
-      column: COLS, cellHeight: ROW_PX, margin: 4, float: false, staticGrid: true, animate: false,
+      // float: a widget stays exactly where it is dropped (on the grid's columns and rows), so empty
+      // space can be left on purpose; widgets only move aside when something lands on them.
+      column: COLS, cellHeight: ROW_PX, margin: 4, float: true, staticGrid: true, animate: false,
       columnOpts: { breakpointForWindow: true, breakpoints: [{ w: 760, c: 1 }] },
       resizable: { handles: "n, ne, e, se, s, sw, w, nw" },       // resize from any side or corner
     }, els.grid);
@@ -106,6 +109,14 @@ export class Workspace {
     els.edit.hidden = this.narrow();
     els.edit.addEventListener("click", () => this.setEditing(!this.editing));
     els.reset.addEventListener("click", () => this.reset());
+    // Screen files: the whole arrangement (every tab) as one JSON file.
+    const menu = (open) => { els.screenPop.hidden = !open; els.screenBtn.setAttribute("aria-expanded", String(open)); };
+    els.screenBtn.addEventListener("click", (e) => { e.stopPropagation(); menu(els.screenPop.hidden); });
+    document.addEventListener("click", (e) => { if (!els.screenMenu.contains(e.target)) menu(false); });
+    els.screenLoad.addEventListener("click", () => { menu(false); els.screenFile.value = ""; els.screenFile.click(); });
+    els.screenFile.addEventListener("change", () => { const f = els.screenFile.files[0]; if (f) this.loadScreen(f); });
+    els.screenDownload.addEventListener("click", () => { menu(false); this.downloadScreen(); });
+    els.screenStartup.addEventListener("click", () => { menu(false); this.makeStartup(); });
     els.undo.addEventListener("click", () => this.undo());
     els.redo.addEventListener("click", () => this.redo());
     document.addEventListener("keydown", (e) => {
@@ -175,6 +186,7 @@ export class Workspace {
       this.saved = false;
     } else if (key !== this.key) {
       this.key = key;
+      this.startup = null;                     // comes with the saved layout (layout_get)
       this.layout = defaults();
       this.saved = false;
       this.undoStack = [];
@@ -182,7 +194,7 @@ export class Workspace {
       if (key) this.send({ type: "layout_get", key });
     } else if (!this.saved) {
       const active = this.layout && this.layout.active;            // automatic: follow the channels
-      this.layout = defaults();
+      this.layout = this.base();
       if (this.layout.workspaces.some((w) => w.id === active)) this.layout.active = active;
     }
     this.hooks.channels.setCatalog(catalog);
@@ -198,13 +210,69 @@ export class Workspace {
     this.els.edit.hidden = this.narrow();
   }
 
-  // From the server: the saved layout for a key (null = none: use the device's default).
+  // Nothing arranged on this PC yet: the device's startup screen, else its default.
+  base() { return normalize(this.startup) || this.defaults(); }
+
+  // From the server: the saved layout for a key (null = none: use the startup screen / default).
   receive(msg) {
     if (this.replay || msg.key !== this.key || !this.defaults) return;
+    if ("startup" in msg) this.startup = msg.startup;     // (another tab's save doesn't carry it)
     const l = normalize(msg.layout);
     if (l) { this.layout = l; this.saved = true; }
-    else { this.layout = this.defaults(); this.saved = false; }
+    else { this.layout = this.base(); this.saved = false; }
     this.render();
+  }
+
+  receiveStartup(msg) {
+    if (msg.key !== this.key) return;
+    this.startup = msg.startup;
+    if (!this.saved && !this.replay) { this.layout = this.base(); this.render(); }
+  }
+
+  // ------------------------------------------------------------- screen files
+  async loadScreen(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { alert(`${file.name} is not a screen file (not JSON).`); return; }
+    // A screen file ({layout}), a setup file with a screen ({screen}), or a bare layout.
+    const l = normalize(data && (data.layout || data.screen || data));
+    if (!l) { alert(`${file.name} has no screen layout in it.`); return; }
+    clearTimeout(this.saveTimer);
+    this.pushUndo();
+    this.layout = l;
+    this.saved = true;
+    this.closeSettings();
+    this.render();
+    this.scheduleSave();
+    this.hooks.toast?.(`Loaded ${file.name}${data.name ? ` (${data.name})` : ""}. Undo goes back.`);
+  }
+
+  screenDevice() {                       // 'desc:ECLS wearable:1A2B' -> ['desc', 'ECLS wearable']
+    const k = this.key || "";
+    if (k.includes(" + ")) return null;
+    const i = k.indexOf(":"), kind = k.slice(0, i);
+    let name = k.slice(i + 1);
+    if (kind === "desc") name = name.slice(0, name.lastIndexOf(":"));
+    return ["desc", "config", "profile"].includes(kind) && name ? [kind, name] : null;
+  }
+
+  downloadScreen() {
+    const dev = this.screenDevice();
+    const name = this.active()?.name || "screen";
+    const { active, ...layout } = clone(this.layout);
+    const data = { device: dev ? dev[1] : "", match: dev ? dev[0] : "desc", name, layout };
+    const blob = new Blob([JSON.stringify(data, null, 1) + "\n"], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(dev ? dev[1] : "screen").replace(/[^\w-]+/g, "-")}-screen.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async makeStartup() {
+    if (!this.screenDevice()) { alert("A startup screen is for one device: connect just that device first."); return; }
+    const ok = await this.hooks.confirm("Make this the startup screen?",
+      "This PC will open this device's page like this whenever nothing has been arranged for it, and Reset layout will come back here.", "Make startup screen");
+    if (ok) this.send({ type: "screen_save", key: this.key, name: this.layout.workspaces[0]?.name || "", layout: this.layout });
   }
 
   // ------------------------------------------------------------- bookkeeping
@@ -874,7 +942,8 @@ export class Workspace {
     document.body.classList.toggle("editing-layout", on);
     this.els.edit.textContent = on ? "Done" : "Edit layout";
     this.els.edit.classList.toggle("active", on);
-    for (const b of [this.els.reset, this.els.undo, this.els.redo]) b.hidden = !on;
+    for (const b of [this.els.reset, this.els.undo, this.els.redo, this.els.screenMenu]) b.hidden = !on;
+    if (!on) this.els.screenPop.hidden = true;
     this.grid.setStatic(!on);
     if (!on) { this.closeSettings(); this.clearSpot(); }
     this.renderTabs();
@@ -968,7 +1037,7 @@ export class Workspace {
   async reset() {
     const ok = await this.hooks.confirm("Reset the layout?", this.replay
       ? "Back to the screen this recording was made with. Undo brings your changes back."
-      : "Back to this device's default screen (from its setup file, or the automatic one). Undo brings yours back.", "Reset");
+      : `Back to this device's ${this.startup ? "startup screen" : "default screen (from its setup file, or the automatic one)"}. Undo brings yours back.`, "Reset");
     if (!ok) return;
     clearTimeout(this.saveTimer);        // a save still waiting must not bring it back
     this.pushUndo();
@@ -978,7 +1047,7 @@ export class Workspace {
       this.render();
       return;
     }
-    this.layout = this.defaults();
+    this.layout = this.base();
     this.saved = false;
     this.render();
     this.send({ type: "layout_save", key: this.key, layout: null });

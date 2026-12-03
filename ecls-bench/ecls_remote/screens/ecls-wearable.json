@@ -1,0 +1,267 @@
+{
+ "device": "ECLS wearable",
+ "match": "desc",
+ "name": "WSR#1 In-Vitro LabView",
+ "about": "The startup screen for the ECLS wearable: used whenever a device called 'ECLS wearable' connects and no arrangement has been saved for it on this PC (Edit layout > Reset layout also returns here). Load another with Edit layout > Load screen; make the current one the startup screen with Edit layout > Save as startup screen. Channel and control ids are the firmware's (ecls_device.c).",
+ "layout": {
+  "v": 3,
+  "active": "main",
+  "workspaces": [
+   {
+    "id": "main",
+    "name": "WSR#1 In-Vitro LabView",
+    "kind": "dash",
+    "items": {
+     "a1": {
+      "show": "control",
+      "control": "SWEEPPID",
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 4
+     },
+     "t2": {
+      "show": "tile",
+      "lines": [
+       "TEMP"
+      ],
+      "title": "Temperature",
+      "colors": {
+       "TEMP": "#3987e5"
+      },
+      "x": 4,
+      "y": 0,
+      "w": 2,
+      "h": 2
+     },
+     "t3": {
+      "show": "tile",
+      "lines": [
+       "FLOW_OUT"
+      ],
+      "x": 4,
+      "y": 2,
+      "w": 2,
+      "h": 2
+     },
+     "c4": {
+      "show": "control",
+      "control": "TEGCO2",
+      "x": 0,
+      "y": 4,
+      "w": 4,
+      "h": 4
+     },
+     "t5": {
+      "show": "tile",
+      "lines": [
+       "HUMI"
+      ],
+      "x": 4,
+      "y": 4,
+      "w": 2,
+      "h": 2
+     },
+     "t6": {
+      "show": "tile",
+      "lines": [
+       "EGCO2"
+      ],
+      "x": 4,
+      "y": 6,
+      "w": 2,
+      "h": 2
+     },
+     "a7": {
+      "show": "control",
+      "control": "FLOWPID",
+      "x": 0,
+      "y": 8,
+      "w": 3,
+      "h": 4
+     },
+     "a8": {
+      "show": "control",
+      "control": "SWEEPPID",
+      "x": 3,
+      "y": 8,
+      "w": 3,
+      "h": 4
+     },
+     "p9": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_P"
+      ],
+      "x": 0,
+      "y": 12,
+      "w": 6,
+      "h": 3
+     },
+     "p10": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_I"
+      ],
+      "x": 0,
+      "y": 15,
+      "w": 6,
+      "h": 3
+     },
+     "p11": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_D"
+      ],
+      "x": 0,
+      "y": 18,
+      "w": 6,
+      "h": 3
+     },
+     "p12": {
+      "show": "plot",
+      "lines": [
+       "FLOW",
+       "FLOW_SP"
+      ],
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 7
+     },
+     "p13": {
+      "show": "plot",
+      "lines": [
+       "PWM"
+      ],
+      "x": 6,
+      "y": 7,
+      "w": 6,
+      "h": 6
+     },
+     "p14": {
+      "show": "plot",
+      "lines": [
+       "EGCO2"
+      ],
+      "target": "TEGCO2",
+      "colors": {
+       "EGCO2": "#d95926"
+      },
+      "x": 6,
+      "y": 13,
+      "w": 6,
+      "h": 8
+     }
+    }
+   },
+   {
+    "id": "control",
+    "name": "Control",
+    "kind": "dash",
+    "items": {
+     "c15": {
+      "show": "control",
+      "control": "MSWEEP",
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 4
+     },
+     "c16": {
+      "show": "control",
+      "control": "TEGCO2",
+      "x": 0,
+      "y": 4,
+      "w": 8,
+      "h": 4
+     },
+     "c17": {
+      "show": "control",
+      "control": "SWMODE",
+      "x": 0,
+      "y": 8,
+      "w": 4,
+      "h": 4
+     }
+    }
+   },
+   {
+    "id": "tab3",
+    "name": "Tab 3",
+    "kind": "dash",
+    "items": {
+     "p18": {
+      "show": "plot",
+      "lines": [
+       "EGCO2"
+      ],
+      "target": "TEGCO2",
+      "x": 0,
+      "y": 0,
+      "w": 9,
+      "h": 10
+     },
+     "p19": {
+      "show": "plot",
+      "lines": [
+       "FLOW_SP",
+       "FLOW"
+      ],
+      "x": 0,
+      "y": 10,
+      "w": 9,
+      "h": 10
+     },
+     "t20": {
+      "show": "tile",
+      "lines": [
+       "CO2"
+      ],
+      "colors": {
+       "CO2": "#c98500"
+      },
+      "x": 9,
+      "y": 0,
+      "w": 3,
+      "h": 4
+     },
+     "t21": {
+      "show": "tile",
+      "lines": [
+       "TEGCO2"
+      ],
+      "title": "Target EGCO2",
+      "colors": {
+       "TEGCO2": "#e66767"
+      },
+      "x": 9,
+      "y": 4,
+      "w": 3,
+      "h": 4
+     },
+     "t22": {
+      "show": "tile",
+      "lines": [
+       "FLOW"
+      ],
+      "x": 9,
+      "y": 8,
+      "w": 3,
+      "h": 4
+     },
+     "t23": {
+      "show": "tile",
+      "lines": [
+       "FLOW_SP"
+      ],
+      "x": 9,
+      "y": 12,
+      "w": 3,
+      "h": 4
+     }
+    }
+   }
+  ]
+ }
+}

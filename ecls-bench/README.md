@@ -1,4 +1,4 @@
-# ECLS-Remote v2.4.1
+# ECLS-Remote v2.4.2
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, alarms, a terminal, recording and replay, in a web browser. It runs on the lab PC.
@@ -183,6 +183,7 @@ The `wearable` simulator has exactly the table of `firmware/ecls_wearable` (a te
 |---|---|
 | `ecls_remote/` | the app (Python server + browser page); `check.py` = protocol checker, `sim.py` = simulators |
 | `ecls_remote/configs/` | built-in setup files for printf firmware; uploaded ones go in `configs/` |
+| `ecls_remote/screens/` | built-in startup screens (one per device); ones saved from the page go in `screens/` |
 | `firmware/ecls_wearable/` | **the board's firmware**: lab firmware + protocol v2 (CubeIDE project) |
 | `firmware/ecls_link/` | the protocol v2 C library (copied into `ecls_wearable/Core`; a test keeps them identical) |
 | `firmware/lab_link/` | Wi-Fi link snippets for the older printf firmware |
@@ -190,10 +191,22 @@ The `wearable` simulator has exactly the table of `firmware/ecls_wearable` (a te
 | `firmware/lab_reference/` | the original lab firmware (read-only copy) |
 | `docs/` | PROTOCOL.md (protocol v2), USB_SETUP.md, CONFIG.md (setup files), LINK.md, DESCRIPTOR.md (v1), LAB_FIRMWARE_WIFI.md, PLATFORM_PLAN.md, reviews |
 | `tests/` | `.venv/bin/python -m unittest discover -s tests -t .` (the firmware tests need a C compiler) |
-| `logs/`, `recordings/`, `layouts/`, `configs/`, `ecls-remote-settings.json`, `firmware/backups/` | created when used; not in git |
+| `logs/`, `recordings/`, `layouts/`, `screens/`, `configs/`, `ecls-remote-settings.json`, `firmware/backups/` | created when used; not in git |
 
 ## Version history
 
+- **2.4.2** (2026-12-03): startup screen, free placement, tiles that scale.
+  - **Startup screen**: the ECLS wearable opens with three tabs (*WSR#1 In-Vitro LabView*, *Control*,
+    *Tab 3*) until something is arranged for it on the PC; Reset layout goes back to it. Built-in
+    screens are in `ecls_remote/screens/`; Edit layout > Screen ▾ > *Make this the startup screen*
+    saves one in `screens/` next to `logs/`.
+  - Edit layout > **Screen ▾**: *Load screen file…* (undoable) and *Download screen file*, for the
+    whole arrangement.
+  - **Free placement**: a dropped widget stays where it lands on the grid; empty space can be left.
+  - **Value tiles** fit their number and unit to the tile's width and height (they used to follow the
+    height only, up to 64 px).
+  - Firmware: the exhaust CO2 channel (`CO2`, vol%) is now labelled **EGCO2 (%)** (`ecls_device.c`;
+    sim and setup file match). Rebuild and reflash to see it on the board.
 - **2.4.1** (2026-12-03): one timestamp per control cycle, one look for every widget.
   - Firmware: `ecls_cycle_done()` (protocol library), called in `main.c` right after `Act_Blower()`,
     sends the cycle's values with one clock read on all of its `T` lines; ECLS-Remote gives lines with

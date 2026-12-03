@@ -207,10 +207,9 @@ dialog.help::backdrop { background: rgb(0 0 0 / 0.35); }
 /* Every widget fills the box it is given (sizes come from the grid, not the content). */
 .wbody > * { height: 100%; box-sizing: border-box; }
 .wbody > .ctl { overflow: auto; }
-/* A tile scales its number with its box, so a short tile and a tall one both read well. */
+/* A tile's number fills its box (tiles.js fits it to the width and height), so small and big tiles both read well. */
 .wbody > .tile { container-type: size; display: flex; flex-direction: column; overflow: hidden; }
-.wbody > .tile .tile-value { margin-top: auto; }
-.wbody > .tile .tile-value .num { font-size: clamp(18px, 34cqh, 64px); }
+.wbody > .tile .tile-value { margin-top: auto; white-space: nowrap; line-height: 1.15; }
 .wbody > .tile::after { content: ""; margin-bottom: auto; }   /* the number sits in the middle */
 @container (max-height: 70px) { .tile-target, .tile-stale { display: none !important; } }
 /* Colour squares can be clicked to change the colour. */
@@ -423,6 +422,7 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tile-stale[hidden] { display: none; }
 .tile.compact { padding: 6px 10px; }
 .tile.compact .tile-value .num { font-size: 16px; }
+.wbody > .tile.compact .tile-value .num { font-size: unset; }   /* in a widget, fitted like any tile */
 
 .plot {
   box-sizing: border-box;
@@ -899,3 +899,11 @@ body.dragging-channel .new-spot { pointer-events: none; }
 .ctl-head { align-items: center; }
 .ctl-range { white-space: normal; max-width: 50%; line-height: 1.25; text-align: right; }
 .pl-item .pl-unit { font-size: 11px; color: var(--muted); margin-left: -2px; }
+
+/* ---- Edit layout > Screen ▾ (screen files, startup screen) */
+.screen-menu { position: relative; }
+.screen-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 50; min-width: 220px; padding: 4px;
+              background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.screen-pop button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; padding: 7px 10px;
+                     border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
+.screen-pop button:hover, .screen-pop button:focus-visible { background: var(--bg); outline: none; }

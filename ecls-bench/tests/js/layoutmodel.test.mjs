@@ -125,4 +125,18 @@ eq(M.suggestSpot({ x: 2, y: 1 }, () => false), { x: 2, y: 1, w: 6, h: 6 }, "noth
 // Colours drawn together are all different (unless set on purpose).
 eq(M.distinctColors([{ ref: "a" }, { ref: "b" }, { ref: "c" }], () => "red", ["red", "blue", "green"]), ["red", "blue", "green"], "distinct");
 eq(M.distinctColors([{ ref: "a" }, { ref: "b" }], () => "red", ["red", "blue"], { b: "red" }), ["red", "red"], "override kept");
+// The shipped startup screen (ecls_remote/screens/) survives normalize() unchanged: nothing dropped.
+{
+  const fs = await import("node:fs");
+  const file = new URL("../../ecls_remote/screens/ecls-wearable.json", import.meta.url);
+  const screen = JSON.parse(fs.readFileSync(file, "utf8"));
+  const n = M.normalize(screen.layout);
+  eq(n.workspaces.map((w) => [w.name, Object.keys(w.items).length]),
+     [["WSR#1 In-Vitro LabView", 14], ["Control", 3], ["Tab 3", 6]], "startup screen tabs");
+  for (const [i, w] of screen.layout.workspaces.entries())
+    for (const [iid, e] of Object.entries(w.items)) {
+      const m = n.workspaces[i].items[iid];
+      eq([m.x, m.y, m.w, m.h, m.show], [e.x, e.y, e.w, e.h, e.show], `startup ${iid}`);
+    }
+}
 console.log("ok");

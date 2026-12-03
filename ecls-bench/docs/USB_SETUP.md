@@ -118,7 +118,7 @@ sensor-only test, leave the blowers disconnected or unpowered.
 ## 6. Using it
 
 **The screen.** **Main** tab: Sweep flow with its setpoint (dashed), EGCO2 with its target, the
-blower PWM gauge, Exhaust CO2, and the controls. **Control** tab: PID gains and PID terms.
+blower PWM gauge, EGCO2 (%), and the controls. **Control** tab: PID gains and PID terms.
 **Flow & CO2**: a graph tab with sweep flow, EGCO2 and blower PWM on one plot, each on its own axis.
 Names, units, sections and this default screen come from the device's setup file
 `ecls_remote/configs/ecls_wearable.json` (see [CONFIG.md](CONFIG.md)).

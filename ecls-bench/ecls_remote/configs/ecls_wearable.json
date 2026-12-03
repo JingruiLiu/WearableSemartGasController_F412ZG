@@ -19,7 +19,7 @@
     {"id": "egco2",         "label": "EGCO2",            "unit": "mmHg", "min": 0, "max": 80, "topic": "CO2",
      "from": "exhaust_co2", "scale": 7.6},
     {"id": "target_egco2",  "label": "tEGCO2",           "unit": "mmHg", "min": 0, "max": 80, "kind": "SP", "topic": "CO2"},
-    {"id": "exhaust_co2",   "label": "Exhaust CO2",      "unit": "vol%", "min": 0, "max": 10, "hint": "tile", "topic": "CO2"},
+    {"id": "exhaust_co2",   "label": "EGCO2 (%)",        "unit": "vol%", "min": 0, "max": 10, "hint": "tile", "topic": "CO2"},
     {"id": "temperature",   "label": "CO2 sensor temp",  "unit": "°C",   "min": 0, "max": 60, "role": "diag", "topic": "CO2"},
     {"id": "blower_m2_sweep", "label": "Blower PWM",     "unit": "",     "min": 0, "max": 1000, "hint": "gauge", "topic": "Blowers"},
     {"id": "pidflow",  "label": "Flow PID output", "min": 0, "max": 1000, "role": "diag", "topic": "Flow PID"},

@@ -85,11 +85,16 @@ const dashboard = new Dashboard({
   window: $("window"), pause: $("pause"), zoomIn: $("zoom-in"), zoomOut: $("zoom-out"), toast, confirm: confirmDialog,
   banner: $("view-banner"), bannerText: $("vb-text"), bannerZoom: $("vb-zoom"), bannerLive: $("vb-live"),
   layout: { grid: $("grid"), gridWrap: $("grid-wrap"), graph: $("graph-view"), tabs: $("ws-tabs"), edit: $("layout-edit"),
-            reset: $("layout-reset"), undo: $("layout-undo"), redo: $("layout-redo"), empty: $("empty") },
+            reset: $("layout-reset"), undo: $("layout-undo"), redo: $("layout-redo"), empty: $("empty"),
+            screenMenu: $("screen-menu"), screenBtn: $("screen-btn"), screenPop: $("screen-pop"), screenLoad: $("screen-load"),
+            screenDownload: $("screen-download"), screenStartup: $("screen-startup"), screenFile: $("screen-file") },
   channels: { panel: $("chpanel"), list: $("ch-list"), search: $("ch-search"), filters: $("ch-filters"),
               close: $("ch-close"), toggle: $("channels-toggle"), hint: $("ch-hint") },
 }, store, panel, (msg) => link.send(msg));
 link.on("layout", (msg) => dashboard.workspace.receive(msg));
+link.on("startup", (msg) => dashboard.workspace.receiveStartup(msg));
+link.on("screen_saved", (msg) => (msg.ok ? toast("Saved: this is now the device's startup screen on this PC.")
+                                         : alert(`Startup screen not saved: ${msg.reason}`)));
 
 // ------------------------------------------------------------ device configs
 const configs = new ConfigPanel({

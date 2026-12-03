@@ -36,7 +36,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes), v2.4.1 on 2026-12-03 (one timestamp per cycle, widget consistency); README.md = user guide
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes), v2.4.1 on 2026-12-03 (one timestamp per cycle, widget consistency), v2.4.2 on 2026-12-03 (startup screens, free placement, tile text fitting); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (v1, filled in); v2.0 full-platform
   review: docs/REVIEW_V2.md (user fills it in, then says "read the v2 review"). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Lab firmware profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with the firmware author; sweep
@@ -163,8 +163,19 @@ commands; the long-term goal is a universal, self-describing lab data platform
   are unique across tabs (were repeated per tab -> wrong widgets after tab switch); normalize() renames
   duplicates. Teammate commit e395f8b added HUMI (sim updated to match). Debug/ build outputs in git are
   the teammates' and were NOT rebuilt for the main.c/library change: rebuild in STM32CubeIDE before flashing.
-  GitHub SSH key currently locked (passphrase not in keychain): fetch works over HTTPS; pushing needs
-  `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` by the user first.
+  Pushing over SSH works (key unlocked 2026-12-03).
+- 2026-12-03 v2.4.2: startup screens = layouts.ScreenStore: ecls_remote/screens/*.json (built-in) +
+  <data>/screens/ (saved from the page, wins). File {device, match: desc|config|profile, name, layout};
+  matched by the device NAME from the layout key (desc:NAME:CRC), so it survives firmware CRC changes.
+  layout_get reply carries "startup"; screen_save message writes one and broadcasts "startup". Browser:
+  Workspace.base() = normalize(startup) || defaults(); Reset layout -> base(). Edit layout > Screen ▾:
+  Load screen file (accepts {layout}, a setup file's {screen}, or a bare layout; undoable), Download,
+  Make startup. The built-in wearable screen was laid out from the user's screenshots (3 tabs); a test
+  checks every id in it exists in the sim (and it matches ecls_device.c). GridStack float: true (user
+  wants to leave empty space). Tiles: tiles.js fit() sizes .num (unit 0.42x, min 11px) to the tile's
+  width and height via canvas measureText, on ResizeObserver and when the digit count changes; the old
+  CSS clamp(…34cqh, 64px) is gone. Firmware label CO2 "Exhaust CO2" -> "EGCO2 (%)" (user's naming;
+  co2.c's printf text is original code and unchanged).
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)

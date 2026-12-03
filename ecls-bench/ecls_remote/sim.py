@@ -132,7 +132,7 @@ class Wearable:
         ("FLOW_SP", "Sweep setpoint", "LPM", 0, 20, "main", ""),
         ("PWM", "Blower PWM", "", 0, 1000, "main", "gauge"),
         ("EGCO2", "EGCO2", "mmHg", 0, 80, "main", ""),
-        ("CO2", "Exhaust CO2", "vol%", 0, 10, "main", "tile"),
+        ("CO2", "EGCO2 (%)", "vol%", 0, 10, "main", "tile"),
         ("TEMP", "CO2 sensor temp", "°C", 0, 60, "diag", ""),
         ("HUMI", "CO2 sensor humidity", "%", 0, 100, "diag", ""),
         ("FLOW_OUT", "Flow PID output", "", 0, 1000, "diag", ""),

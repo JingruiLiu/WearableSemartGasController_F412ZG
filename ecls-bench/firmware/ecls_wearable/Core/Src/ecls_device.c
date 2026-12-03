@@ -97,7 +97,7 @@ static const ecls_ch_t channels[] = {     /* id, label, unit, min, max, role, hi
     {"FLOW_SP",   "Sweep setpoint",   "LPM",  0.0f, 20.0f,   "main", "",      &ECLS.flow_sp},
     {"PWM",       "Blower PWM",       "",     0.0f, 1000.0f, "main", "gauge", &ECLS.pwm},
     {"EGCO2",     "EGCO2",            "mmHg", 0.0f, 80.0f,   "main", "",      &ECLS.egco2},
-    {"CO2",       "Exhaust CO2",      "vol%", 0.0f, 10.0f,   "main", "tile",  &ECLS.co2},
+    {"CO2",       "EGCO2 (%)",        "vol%", 0.0f, 10.0f,   "main", "tile",  &ECLS.co2},
     {"TEMP",      "CO2 sensor temp",  DEG_C,  0.0f, 60.0f,   "diag", "",      &ECLS.temp},
     {"HUMI",      "CO2 sensor humidity", "%",  0.0f, 100.0f,  "diag", "",     &ECLS.humi},
     {"FLOW_OUT",  "Flow PID output",  "",     0.0f, 1000.0f, "diag", "",      &ECLS.flow_out},
