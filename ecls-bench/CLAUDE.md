@@ -36,7 +36,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware); README.md = user guide
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (v1, filled in); v2.0 full-platform
   review: docs/REVIEW_V2.md (user fills it in, then says "read the v2 review"). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Lab firmware profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with the firmware author; sweep
@@ -128,6 +128,34 @@ commands; the long-term goal is a universal, self-describing lab data platform
   every 10 s, recover_unfinished() at start (marked recovered), keep_awake while recording (awake.py:
   caffeinate / SetThreadExecutionState), low-disk warnings; typed SET/DO/[..] need controls unlocked;
   Help section 7 = terminal commands.
+- 2026-12-03 (released as v2.4.0; pulled d382a8c first: teammates added DO,FLOWPID + FLOW_E, in-vitro flow
+  defaults 90/0.1/0.04, and committed firmware Debug/ build outputs): plots must be CLICKED (selected,
+  blue outline) before the wheel zooms (live: windowMs changes smoothly, stays live; Window menu gets a
+  custom entry) and left-drag pans in time (pauses); unselected plots leave the wheel to the page; no
+  drag-to-zoom; Esc/click elsewhere deselects. Value tiles: no bar. Range settings: Automatic / Manual
+  only (Manual starts at the device range; old "device" = manual with device range); no Range for tiles.
+  Terminal: auto-scroll only changes by the user (scrolling up unticks; never re-ticks itself), view
+  stays put when old rows are dropped. Drawer: drag the top edge to resize (height remembered,
+  double-click = default). test_ecls_link reads flow PID defaults from control.h.
+  Then: timeline scrollbar under a SELECTED plot (track = oldest sample..now, thumb = view; drag/click,
+  for mouse users); zooming while paused changes windowMs around the pointer (no view.zoom), Back to live
+  restores the window from before pausing (view.liveWindowMs; a Window menu pick while paused is kept);
+  alarm lines in the terminal have no emoji ("ALARM CODE: text").
+  Then: Line/Target toggle fixed (workspace.js replaceEntry: Object.assign kept the old target, so
+  toggling added duplicate lines); normalize() repairs layouts saved with that bug. The tEGCO2 dashed
+  target draws fine with a clean layout. Drawer: flex none + overflow hidden, open min 170 px, so the
+  command row never covers the status bar. Plots: the title-row legend is on EVERY plot (also
+  single-line; user rejected on-canvas value tags); without hover it shows the value at view.x1
+  (narrow plots: swatch + value only). Per-plot y override (plot.yOver per scale, not saved): drag
+  is freeform x+y in one drag (each axis engages after 6 px of travel that way), drag/wheel on a y axis
+  (graph tab: that axis only), Shift+wheel, vertical scrollbar (right padding 16 px), Auto Y button /
+  y-axis double-click resets. Workspace render() keeps the grid scroll position when re-rendering
+  the same tab (double-click style change used to jump to the top). Help section 9 explains framing (seq, uptime ms, command numbers, ACK/NAK,
+  2 s resends, applied-once/STALE, CRC, line types, heartbeat, terminal checkboxes, Links counters);
+  its example CRCs are real (computed with protocol.crc16): keep them correct if edited. User asked that
+  important details like this always go into the Help dialog.
+  GitHub SSH key currently locked (passphrase not in keychain): fetch works over HTTPS; pushing needs
+  `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` by the user first.
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`
   No hardware: `.venv/bin/python -m ecls_remote.sim [--style ecls|lab] [--unframed] [--pty] [--loss 0.05]`
   Tests: `.venv/bin/python -m unittest discover -s tests -t .` (C tests need cc, JS tests need node)

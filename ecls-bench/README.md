@@ -1,4 +1,4 @@
-# ECLS-Remote v2.3.0
+# ECLS-Remote v2.4.0
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, alarms, a terminal, recording and replay, in a web browser. It runs on the lab PC.
@@ -128,13 +128,22 @@ Its commands can be typed with **raw** ticked: `[SetEGCO2]40`, `[SetSweep]4`, `[
 
 - **Channels** (toolbar, left): every channel by section, with live values and a search box.
 - **Double-click** any widget to change its style: plot → value tile → gauge.
-- **Ranges** (plot y axis, tile bar, gauge scale) are **Automatic** at first: they follow the last
-  minute of values, steadily. **⚙ → Range**: **Device** (the device's range) or **Fixed**.
+- **Ranges** (plot y axis, gauge scale) are **Automatic** at first: they follow the last minute of
+  values, steadily. **⚙ → Range → Manual** to type min and max (starts at the device's range).
 - **Edit layout**: point at empty space for a suggested space, click it to add a channel or
   control; or drag channels from the list. Drag to move, edges to resize, × to remove, **⚙** for
   style, lines, target, range, colours and title. **Undo** / Ctrl+Z, **+ Tab**, **+ Graph** (any
   channels on one time plot, each unit on its own axis). **Done** saves it for this device.
-- **Zoom:** drag across a plot, − / +, or Ctrl/⌘ + scroll; scroll moves through time.
+- **Plots:** click one to select it (blue outline), then **scroll** on it to zoom the time scale and
+  **drag** it, or the **scrollbar** under it, to move through time (that pauses on the past). Zooming
+  changes the Window size; **Back to live** returns to the Window you had before scrolling back. Unselected
+  plots leave the wheel alone, so the page scrolls normally. Click elsewhere or Esc to release.
+  Dragging a selected plot is freeform: sideways in time and up/down on its scale in one drag.
+  Drag (or scroll) its y-axis numbers to stretch or shrink the scale, or use the scrollbar on its
+  right; only that plot changes, **Auto Y** goes back. Every plot's title row shows each line's
+  value (latest when live, the value at the right edge of the view when scrolled back).
+- **Drawer:** drag its top edge to make the Terminal/Links area taller or shorter (it never gets
+  smaller than its own controls). The terminal follows new lines only while **auto-scroll** is ticked.
 - **One device at a time;** **Forget** an offline link in Links (also forgets its setup file).
 - **Reset layout** goes back to the device's default screen.
 
@@ -185,6 +194,21 @@ The `wearable` simulator has exactly the table of `firmware/ecls_wearable` (a te
 
 ## Version history
 
+- **2.4.0** (2026-12-03): plot navigation and screen fixes.
+  - Plots: click one to select it; then scroll zooms the time scale and dragging moves it freely in
+    time and up/down on its own scale. A timeline scrollbar under it and a vertical scrollbar on its
+    right (for a plain mouse); drag the y axis to stretch or shrink the scale; **Auto Y** goes back.
+    Unselected plots leave the wheel to the page. Zooming while scrolled back changes the Window,
+    and **Back to live** restores it.
+  - Every plot shows each line's value in its title row (the value at the right edge of the view
+    when scrolled back).
+  - Widget settings: Range is Automatic / Manual (Manual starts at the device's range); the
+    Line/Target switch no longer adds duplicate lines, and layouts saved with that bug are repaired.
+  - Value tiles: no bar. Double-clicking a widget no longer scrolls the screen back to the top.
+  - Terminal: auto-scroll changes only when you scroll up or tick it; alarms without emoji. The
+    drawer can be resized from its top edge and never covers the status bar.
+  - Help: section 9 explains the link (line numbers, checksums, resends, heartbeat, Links counters).
+  - Tests read the flow PID defaults from control.h.
 - **2.3.0** (2026-12-01): universal device protocol v2, and the board's firmware ported to it.
   - Protocol v2 (docs/PROTOCOL.md): sections, actions (`DO`), events and alarms (`E`), hard limits
     with confirmed overrides (`,OVERRIDE`). C library `firmware/ecls_link/`; protocol checker

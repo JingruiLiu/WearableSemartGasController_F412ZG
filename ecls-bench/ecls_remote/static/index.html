@@ -120,7 +120,7 @@
         <button type="button" class="btn ghost" id="zoom-in" title="Zoom in (or drag across a plot)" aria-label="Zoom in">+</button>
       </div>
       <button type="button" class="btn ghost" id="pause">Pause</button>
-      <span class="hint" id="toolbar-hint">Drag across a plot to zoom in · scroll to move in time · double-click a widget to change its style</span>
+      <span class="hint" id="toolbar-hint">Click a plot, then scroll to zoom and drag to move in time and up/down · double-click a widget to change its style</span>
       <button type="button" class="btn note-btn" id="note-btn" hidden
               title="Add a note to the recording: then click the moment on any plot">+ Note</button>
       <div class="layout-tools">
@@ -170,6 +170,8 @@
   </main>
 
   <section class="drawer" id="drawer" data-open="true">
+    <div class="drawer-resize" id="drawer-resize" role="separator" aria-orientation="horizontal"
+         aria-label="Resize the drawer" title="Drag to make the drawer taller or shorter (double-click: default size)"></div>
     <div class="drawer-tabs" role="tablist">
       <button type="button" role="tab" class="tab" data-tab="term" aria-selected="true">Terminal</button>
       <button type="button" role="tab" class="tab" data-tab="links" aria-selected="false">Links</button>
@@ -298,7 +300,7 @@
           target of the matching channel. Lines with <i>error</i>, <i>fault</i> or <i>warning</i>
           appear in the terminal in red/amber.</li>
         <li><b>Framed telemetry</b> (<code>T,FLOW,4500,…</code> with sequence numbers and a checksum,
-          docs/LINK.md): lost or corrupted lines are detected and counted.</li>
+          docs/LINK.md): lost or corrupted lines are detected and counted (section 9).</li>
         <li><b>A descriptor</b> (docs/DESCRIPTOR.md): the device sends its names, units, ranges,
           setpoints, modes and switches when it connects, and gets a complete screen with controls
           and gauges, with no setup here. firmware/descriptor/ has STM32 code to paste in.</li>
@@ -333,12 +335,27 @@
       <h3>4. Read the plots</h3>
       <ul>
         <li>Time is clock time. <b>Window</b> sets how much is shown.</li>
-        <li><b>Scroll</b> with the mouse wheel (or trackpad) over a plot to move back and forward in
-          time, also while recording and while zoomed. <b>Pause</b> freezes the view; a banner at the
-          top says so, and <b>Back to live</b> returns to now.</li>
-        <li><b>Zoom:</b> drag across a plot to zoom into that time; <b>−</b> / <b>+</b> (next to
-          Window) or Ctrl/⌘ + scroll (trackpad: pinch) zoom out and in around the pointer. Hover to
-          read exact values; zoomed in, the dots are the actual samples.</li>
+        <li><b>Click a plot to select it</b> (blue outline). Then <b>scroll</b> over it to zoom the time
+          scale in and out around the pointer (live, it stays live), and <b>drag</b> it with the left
+          button to move back and forward in time. With a mouse, the <b>scrollbar</b> under a selected
+          plot does the same: drag it along the timeline, or click the track to jump. A plot that
+          isn't selected leaves the wheel alone, so the page scrolls as usual. Click anywhere else, or
+          press Esc, to release it.</li>
+        <li><b>Up and down:</b> dragging a selected plot moves it freely: sideways in time and up or down
+          on its scale, both in one drag (each starts after a few pixels that way, so a sideways drag
+          doesn't nudge the scale). Drag its <b>y axis</b> numbers up to
+          stretch the scale or down to shrink it (or scroll over them, or Shift + scroll over the plot),
+          or use the <b>scrollbar on the right</b>. Only that plot changes. <b>Auto Y</b> (top left of
+          the plot), or a double-click on the y axis, goes back to the automatic (or Manual) range.</li>
+        <li>The <b>title row</b> of every plot shows each line's name and value: where the pointer is
+          when you hover, otherwise the latest value when live, or the value at the right edge of the
+          view when scrolled back. Narrow plots show only the colours and values.</li>
+        <li>Zooming always changes the <b>Window</b> (its menu shows the size). Scrolled back in time,
+          it zooms where you are; <b>Back to live</b> returns to the Window you had before.</li>
+        <li>Dragging back in time pauses the view on the past (data keeps arriving and recording);
+          a banner at the top says so, and <b>Back to live</b> returns to now. <b>Pause</b> freezes the
+          view too; <b>−</b> / <b>+</b> next to Window also zoom. Hover to read exact values; zoomed in,
+          the dots are the actual samples.</li>
         <li><b>Colour:</b> click the colour square on a plot, tile or gauge (or a graph chip) to pick
           another.</li>
         <li><b>Hide a line for now:</b> press the eye next to its name (in a plot's legend, or on a
@@ -352,15 +369,15 @@
           section, with live values and a search box. Close it with ×.</li>
         <li><b>Double-click</b> any widget to change its style: plot → value tile → gauge (very short
           widgets skip the gauge).</li>
-        <li><b>Ranges</b> (a plot's y axis, a tile's bar, a gauge's scale) are <b>Automatic</b> at first:
-          they follow the values of the last minute, steadily (they only change when a value leaves
-          them). In ⚙ → Range choose <b>Device</b> (the range the device or setup file gives) or
-          <b>Fixed</b> (type min and max).</li>
+        <li><b>Ranges</b> (a plot's y axis, a gauge's scale) are <b>Automatic</b> at first: they follow
+          the values of the last minute, steadily (they only change when a value leaves them). In
+          ⚙ → Range choose <b>Manual</b> to type min and max; it starts at the range the device gives,
+          if it gives one.</li>
         <li><b>Controls</b> (setpoints, buttons) come from the device's setup file. If a device isn't
           recognised, a blue banner says so: pick its setup file in Links &gt; Device config.</li>
         <li><b>⚙ Settings</b> (top right of a widget when you point at it), any time: style, title,
-          lines (Line or dashed Target, remove, <b>+ Add a line</b>), the y axis or range (Automatic,
-          Device or Fixed), colours, and Remove widget (asks first).</li>
+          lines (Line or dashed Target, remove, <b>+ Add a line</b>), the y axis or range (Automatic or
+          Manual), colours, and Remove widget (asks first).</li>
         <li><b>Edit layout</b> is for arranging: move widgets, resize them from any edge, × to
           remove, and add new ones: point at empty space and a suggested space appears (lined up
           with the others); click it and pick a channel or control. Or drag a channel from the
@@ -403,7 +420,7 @@
 
       <h3>7. Commands from the Terminal</h3>
       <p>The box under the Terminal sends one line to the device chosen next to it. ECLS-Remote adds
-        the line number and checksum itself: type only the command. The answer appears in the
+        the line number and checksum itself (section 9 explains them): type only the command. The answer appears in the
         Terminal (✓ done, ✗ refused and why). Changes (<code>SET</code>, <code>DO</code>) need
         <b>Controls unlocked</b>, like the on-screen controls; typing them is their confirmation, so
         no dialog asks first. They are logged and recorded like any other change.</p>
@@ -438,13 +455,66 @@
           Amber/<i>no data</i>: connected, but nothing arriving: check the firmware is running.</li>
         <li>Numbers shown as <b>– –</b>: no new value for 3 s.</li>
         <li>The <b>Terminal</b> tab shows every line received and sent (readable; <b>show raw</b> for the
-          exact text); <b>Links</b> shows lost and corrupted lines per connection.</li>
+          exact text); it follows new lines only while <b>auto-scroll</b> is ticked (scrolling up
+          unticks it). Drag the drawer's top edge to make it taller or shorter. <b>Links</b> shows lost
+          and corrupted lines per connection.</li>
         <li>A link you don't use keeps showing up: <b>Forget</b> it in Links (that also forgets the
           setup file chosen for it).</li>
         <li><b>Server: not running</b>: the ECLS-Remote program was closed; start it again
           (<code>python -m ecls_remote</code>) and this page reconnects.</li>
       </ul>
-      <p class="hint">More: README.md and docs/ in the ecls-bench folder.</p>
+      <h3>9. How the link works (line numbers, checksums, heartbeat)</h3>
+      <p>Every line between ECLS-Remote and the device, over USB or Wi-Fi, is <b>framed</b>: it carries
+        a line number at the front and a checksum at the end, so nothing lost or garbled on the way can
+        pass unnoticed. ECLS-Remote and the protocol code on the device (firmware/ecls_link/) add and
+        check both by themselves; you only see them with <b>show raw</b>.</p>
+      <table class="help-table">
+        <tr><th>Raw line</th><th>What the parts are</th></tr>
+        <tr><td><code>1042,583120,T,FLOW,1.02,EGCO2,33.1*4250</code></td>
+          <td>from the device: line number <code>1042</code>, device uptime <code>583120</code> ms, type
+          <code>T</code> (telemetry), then id/value pairs; <code>*4250</code> is the checksum</td></tr>
+        <tr><td><code>1796325050,SET,TEGCO2,42*EE89</code></td>
+          <td>to the device: command number, then the command you typed, then its checksum</td></tr>
+        <tr><td><code>1043,583130,ACK,1796325050,TEGCO2=42*F2EA</code></td>
+          <td>the device's answer, carrying the same command number and the value it actually applied</td></tr>
+      </table>
+      <ul>
+        <li><b>Line number (seq), device to PC:</b> the device counts every line it sends: 1, 2, 3…
+          If a number is skipped, those lines never arrived: the Terminal says
+          <i>GAP: n record(s) never arrived</i> and Links counts them as <b>Lost</b>. If the number
+          goes back down, the device restarted (Links: <b>Device restarts</b>; the screen asks it to
+          describe itself again in case the firmware changed).</li>
+        <li><b>Uptime (ms):</b> the device's own clock. ECLS-Remote times each value from it, not from
+          when it happened to arrive, so Wi-Fi or USB delays don't make the plots jitter.</li>
+        <li><b>Command number, PC to device:</b> each command gets a new number (it starts from the
+          clock time, which is why it is large). The device answers every command with <code>ACK</code>
+          (done) or <code>NAK</code> (refused, with the reason) carrying that number, so each answer is
+          matched to its command. No answer within 2 s: ECLS-Remote sends the same command again, up
+          to 2 more times, then reports <i>no reply</i> (Links: the third number in
+          <b>ACK / NAK / no reply</b>). A command that arrives twice is answered again but
+          <b>applied only once</b>, and an old command arriving after a newer one is refused
+          (<i>a newer command was already applied</i>), so a late resend can never undo a newer change.</li>
+        <li><b>Checksum (after the <code>*</code>):</b> 4 hex digits computed from everything before
+          it (CRC-16/CCITT-FALSE). The receiver computes it again; if one character changed on the way
+          the two don't match and the line is <b>thrown away</b>, never shown as a value or applied as a
+          command. Links counts these as <b>Corrupt (bad CRC)</b>. A command garbled on its way to the device is refused
+          (<i>garbled on the way</i>) without being applied, and resent since no proper answer came.</li>
+        <li><b>Line types from the device:</b> <code>T</code> telemetry (the live values behind the
+          plots, tiles and recordings), <code>L</code> printf text for the Terminal, <code>E</code>
+          events and alarms, <code>D</code> the device's description (names, units, limits, controls),
+          <code>ACK</code>/<code>NAK</code> answers to commands.</li>
+        <li><b>Heartbeat:</b> every 5 s ECLS-Remote sends <code>PING</code> and the device answers
+          <code>ACK,…,PONG</code>. Links shows the round-trip time; missing answers are how a dead cable
+          or a stuck board shows up. The Terminal hides these lines unless <b>heartbeat</b> is ticked.</li>
+        <li><b>Terminal checkboxes:</b> <b>telemetry</b> shows or hides the <code>T</code> lines (the data
+          still arrives and records either way), <b>heartbeat</b> the PING/PONG lines, <b>show raw</b>
+          the exact framed lines as above instead of the readable form. The <b>raw</b> box next to Send
+          sends your text <i>without</i> number and checksum: only for firmware that doesn't use the
+          protocol (it can't detect loss, and nothing confirms the command arrived).</li>
+        <li>A healthy link shows 0 lost, 0 corrupt and 0 no reply in Links. A few lost lines on Wi-Fi are
+          normal; steadily rising corrupt counts on USB usually mean a wrong baud rate or a bad cable.</li>
+      </ul>
+      <p class="hint">More: README.md and docs/ in the ecls-bench folder (docs/PROTOCOL.md for the full protocol).</p>
     </div>
   </dialog>
 

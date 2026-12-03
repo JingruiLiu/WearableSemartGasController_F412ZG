@@ -42,6 +42,14 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 // Every widget keeps the size it is given (no sizing to content): the screen stays lined up,
 // and changing a widget's style never shoves its neighbours. Its content adapts to the box.
 
+// Put `next` in place of widget `x` (keeping where it sits on the grid). A plain
+// Object.assign would keep fields `next` no longer has (e.g. a target that became a line),
+// which made Line/Target add the line again on every click.
+function replaceEntry(x, next) {
+  for (const k of Object.keys(x)) if (!["x", "y", "w", "h"].includes(k) && !(k in next)) delete x[k];
+  Object.assign(x, next);
+}
+
 export class Workspace {
   // els: { grid, gridWrap, graph, tabs, edit, reset, undo, redo, empty }
   // factory: { make(entry, body), sig(entry), title(entry), colorOf(ch, ws) }
@@ -258,6 +266,11 @@ export class Workspace {
   render() {
     if (!this.layout || !this.catalog) return;
     const ws = this.active();
+    // Re-rendering the same tab (a style change, a setting) keeps where the page was scrolled:
+    // taking every widget off the grid below collapses it, which would jump back to the top.
+    const sameTab = this.renderedTab === ws.id;
+    const scroll = sameTab ? [this.els.gridWrap.scrollTop, window.scrollY] : null;
+    this.renderedTab = ws.id;
     this.renderTabs();
     const graph = ws.kind === "graph";
     this.els.gridWrap.hidden = graph;
@@ -302,6 +315,10 @@ export class Workspace {
     this.syncUndo();
     this.syncChannels();
     this.showSpot();
+    if (scroll) {
+      this.els.gridWrap.scrollTop = scroll[0];
+      if (window.scrollY !== scroll[1]) window.scrollTo(window.scrollX, scroll[1]);
+    }
   }
 
   // What the render loop draws: the widgets on the active tab, or the graph.
@@ -642,7 +659,7 @@ export class Workspace {
             b.type = "button";
             b.title = value === "target" ? "Drawn dashed, as the value the line should follow" : "Drawn as a solid line";
             if (value === "target" && e.lines.length === 1 && e.lines[0] === ref) { b.disabled = true; b.title = "A plot needs one solid line"; }
-            b.addEventListener("click", () => this.settingsEdit(iid, (x) => Object.assign(x, setRole(x, ref, value))));
+            b.addEventListener("click", () => this.settingsEdit(iid, (x) => replaceEntry(x, setRole(x, ref, value))));
             role.append(b);
           }
           row.append(role);
@@ -653,7 +670,7 @@ export class Workspace {
           rm.addEventListener("click", () => {
             const after = removeLine(this.entry(iid), ref);
             if (!after) return this.removeItem(iid);
-            this.settingsEdit(iid, (x) => { for (const k of Object.keys(x)) if (!["x", "y", "w", "h"].includes(k)) delete x[k]; Object.assign(x, after); });
+            this.settingsEdit(iid, (x) => replaceEntry(x, after));
           });
           row.append(rm);
         }
@@ -670,50 +687,54 @@ export class Workspace {
         for (const c of fits) add.append(new Option(`${c.label}${c.kind === "SP" ? " (target)" : ""}`, c.ref));
         add.disabled = !fits.length;
         add.addEventListener("change", () => {
-          if (add.value) this.settingsEdit(iid, (x) => Object.assign(x, addLine(x, add.value, this.catalog)));
+          if (add.value) this.settingsEdit(iid, (x) => replaceEntry(x, addLine(x, add.value, this.catalog)));
         });
         pop.append(add, el("p", "hint", "Other units can share a plot on a graph tab (Edit layout > + Graph)."));
       }
 
-      // Range: a plot's y axis, a tile's bar and a gauge's scale. Automatic (default) follows the
-      // values; Device = the device's / setup file's range (if it gives one); Fixed = typed in.
-      const [lo0, hi0] = [first?.min, first?.max];
-      const hasDevice = Number.isFinite(lo0) && Number.isFinite(hi0) && hi0 > lo0;
-      pop.append(el("div", "w-pop-label", e.show === "plot" ? "Y axis" : "Range"));
-      const mode = Array.isArray(e.range) ? "fixed" : e.range === "device" && hasDevice ? "device" : "auto";
-      const rseg = el("div", "segments");
-      const modes = [["auto", "Automatic"], ...(hasDevice ? [["device", "Device"]] : []), ["fixed", "Fixed"]];
-      for (const [value, label] of modes) {
-        const b = el("button", value === mode ? "on" : "", label);
-        b.type = "button";
-        if (value === "device") b.title = `The device's range: ${fmt(lo0)} to ${fmt(hi0)}${first.unit ? " " + first.unit : ""}`;
-        if (value === "auto") b.title = "Follows the values (the last minute)";
-        b.addEventListener("click", () => this.settingsEdit(iid, (x) => {
-          if (value === "auto") delete x.range;
-          else if (value === "device") x.range = "device";
-          else x.range = hasDevice ? [lo0, hi0] : this.recentRange(x);   // start from something sensible
-        }));
-        rseg.append(b);
-      }
-      pop.append(rseg);
-      if (mode === "fixed") {
-        const row = el("div", "w-range");
-        const mk = (i, label) => {
-          const inp = el("input");
-          inp.type = "number";
-          inp.step = "any";
-          inp.value = String(e.range[i]);
-          inp.setAttribute("aria-label", label);
-          inp.addEventListener("change", () => {
-            const v = Number(inp.value), other = this.entry(iid).range[1 - i];
-            if (!Number.isFinite(v) || (i === 0 ? v >= other : v <= other)) { inp.value = String(this.entry(iid).range[i]); return; }
-            this.settingsEdit(iid, (x) => { x.range = i === 0 ? [v, x.range[1]] : [x.range[0], v]; });
-          });
-          return [el("span", "", label), inp];
-        };
-        row.append(...mk(0, "min"), ...mk(1, "max"));
-        if (first && first.unit) row.append(el("span", "hint", first.unit));
-        pop.append(row);
+      // Range: a plot's y axis and a gauge's scale (a value tile has none). Automatic (default)
+      // follows the values; Manual = min and max typed in, starting from the device's range when
+      // it gives one (else from the recent values).
+      if (e.show !== "tile") {
+        const [lo0, hi0] = [first?.min, first?.max];
+        const hasDevice = Number.isFinite(lo0) && Number.isFinite(hi0) && hi0 > lo0;
+        // (An older layout's "device" range counts as Manual with the device's range.)
+        const manualOf = (x) => Array.isArray(x.range) ? x.range : x.range === "device" && hasDevice ? [lo0, hi0] : null;
+        const manual = manualOf(e);
+        pop.append(el("div", "w-pop-label", e.show === "plot" ? "Y axis" : "Range"));
+        const rseg = el("div", "segments");
+        for (const [value, label] of [["auto", "Automatic"], ["manual", "Manual"]]) {
+          const b = el("button", (value === "manual") === !!manual ? "on" : "", label);
+          b.type = "button";
+          b.title = value === "auto" ? "Follows the values (the last minute)"
+            : hasDevice ? `Type min and max (starts at the device's range, ${fmt(lo0)} to ${fmt(hi0)}${first.unit ? " " + first.unit : ""})`
+            : "Type min and max";
+          b.addEventListener("click", () => this.settingsEdit(iid, (x) => {
+            if (value === "auto") delete x.range;
+            else if (!manualOf(x)) x.range = hasDevice ? [lo0, hi0] : this.recentRange(x);
+          }));
+          rseg.append(b);
+        }
+        pop.append(rseg);
+        if (manual) {
+          const row = el("div", "w-range");
+          const mk = (i, label) => {
+            const inp = el("input");
+            inp.type = "number";
+            inp.step = "any";
+            inp.value = String(manual[i]);
+            inp.setAttribute("aria-label", label);
+            inp.addEventListener("change", () => {
+              const cur = manualOf(this.entry(iid)), v = Number(inp.value), other = cur[1 - i];
+              if (!Number.isFinite(v) || (i === 0 ? v >= other : v <= other)) { inp.value = String(cur[i]); return; }
+              this.settingsEdit(iid, (x) => { const r = manualOf(x); x.range = i === 0 ? [v, r[1]] : [r[0], v]; });
+            });
+            return [el("span", "", label), inp];
+          };
+          row.append(...mk(0, "min"), ...mk(1, "max"));
+          if (first && first.unit) row.append(el("span", "hint", first.unit));
+          pop.append(row);
+        }
       }
 
       const lines = e.show === "plot" ? e.lines : [e.lines[0]];

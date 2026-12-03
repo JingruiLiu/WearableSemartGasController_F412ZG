@@ -19,13 +19,20 @@ function clock(ms) {
 export class Terminal {
   constructor(el, { autoscroll }) {
     this.el = el;
-    this.autoscroll = autoscroll;   // checkbox
+    this.autoscroll = autoscroll;   // checkbox: only the user ticks it
     this.sidFilter = "";
-    // Scrolling up to read pauses auto-scroll; scrolling back to the bottom resumes it.
+    // Scrolling up yourself (wheel, scrollbar, keys) unticks auto-scroll so you can read.
+    // Nothing ticks it again by itself: new lines arriving, or old ones being dropped, never
+    // restart the following (that was what kept scrolling the terminal down).
+    let userAt = 0;
+    const byUser = () => { userAt = performance.now(); };
+    for (const ev of ["wheel", "pointerdown", "keydown", "touchmove"]) el.addEventListener(ev, byUser, { passive: true });
     el.addEventListener("scroll", () => {
+      if (performance.now() - userAt > 800) return;            // not the user's doing
       const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-      if (atBottom !== this.autoscroll.checked) this.autoscroll.checked = atBottom;
+      if (!atBottom && this.autoscroll.checked) this.autoscroll.checked = false;
     });
+    autoscroll.addEventListener("change", () => { if (autoscroll.checked) el.scrollTop = el.scrollHeight; });
   }
 
   add(sid, items, tag = "") {
@@ -50,9 +57,15 @@ export class Terminal {
       }
       frag.appendChild(row);
     }
+    const top = this.el.scrollTop;
     this.el.appendChild(frag);
-    while (this.el.childElementCount > MAX_ROWS) this.el.firstElementChild.remove();
+    let dropped = 0;                                      // keep at most MAX_ROWS lines
+    while (this.el.childElementCount > MAX_ROWS) {
+      dropped += this.el.firstElementChild.offsetHeight;
+      this.el.firstElementChild.remove();
+    }
     if (this.autoscroll.checked) this.el.scrollTop = this.el.scrollHeight;
+    else if (dropped) this.el.scrollTop = Math.max(0, top - dropped);   // what you're reading stays put
   }
 
   showRaw(on) {

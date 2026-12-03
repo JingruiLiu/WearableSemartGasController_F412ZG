@@ -38,7 +38,7 @@ REASONS = {"RANGE": "outside the allowed range", "BADNUM": "not a number", "BADO
            "REFUSED": "the device refused it", "BUSY": "the device is busy", "TOOLONG": "the answer is too long",
            "NOFRAME": "not framed", "BADSEQ": "bad command number", "NOVERB": "empty command",
            "no reply": "no answer from the device"}
-EVENT_ICONS = {"info": "ℹ", "warn": "⚠", "err": "✖", "alarm": "🔔"}
+EVENT_ICONS = {"info": "ℹ", "warn": "⚠", "err": "✖"}       # alarms: no symbol, just "ALARM"
 # E records (docs/PROTOCOL.md 2): the device's own report of a problem. "error" is accepted too.
 EVENT_LEVELS = {"info": "info", "warn": "warn", "err": "err", "error": "err", "alarm": "alarm"}
 
@@ -195,8 +195,8 @@ class Session:
         text = ",".join(f[2:]).strip() or code
         lvl = EVENT_LEVELS.get(level, "info")
         self._term("rx", "E", f"{level.upper()} {code}: {text}" if code else f"{level.upper()}: {text}",
-                   line, level=lvl, pretty=f"{EVENT_ICONS.get(lvl, '')} {'ALARM ' if lvl == 'alarm' else ''}"
-                                           f"{code + ': ' if code and code != text else ''}{text}")
+                   line, level=lvl, pretty=(f"{EVENT_ICONS.get(lvl, '')} {'ALARM ' if lvl == 'alarm' else ''}"
+                                            f"{code + ': ' if code and code != text else ''}{text}").strip())
         if lvl == "alarm":
             self._alarm(code or text, text)
 

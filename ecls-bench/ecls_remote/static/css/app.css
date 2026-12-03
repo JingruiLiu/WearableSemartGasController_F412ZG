@@ -211,7 +211,7 @@ dialog.help::backdrop { background: rgb(0 0 0 / 0.35); }
 .wbody > .tile { container-type: size; display: flex; flex-direction: column; overflow: hidden; }
 .wbody > .tile .tile-value { margin-top: auto; }
 .wbody > .tile .tile-value .num { font-size: clamp(18px, 34cqh, 64px); }
-.wbody > .tile .tile-bar { margin-bottom: auto; }
+.wbody > .tile::after { content: ""; margin-bottom: auto; }   /* the number sits in the middle */
 @container (max-height: 70px) { .tile-target, .tile-stale { display: none !important; } }
 /* Colour squares can be clicked to change the colour. */
 .grid-stack-item .swatch { cursor: pointer; }
@@ -417,9 +417,6 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tile-value .unit { color: var(--muted); font-size: 13px; }
 .tile-target { color: var(--muted); font-size: 12px; }
 .tile-target .num { font-variant-numeric: tabular-nums; color: var(--text); }
-.tile-bar { position: relative; height: 6px; margin-top: 8px; border-radius: 3px; background: var(--grid); }
-.tile-bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--accent); }
-.tile-bar .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--target); }
 .tile.stale .num { color: var(--muted); }
 .tile-stale { font-size: 11px; color: var(--warn); margin-top: 2px; }
 .tile-stale[hidden] { display: none; }
@@ -442,9 +439,10 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .plot-head .title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .plot-unit { color: var(--muted); font-weight: 400; }
 .plot-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
-/* Narrow plot: no room for "Time: … Sweep flow: … Sweep setpoint: …" next to the title, and
-   uPlot's inline legend would wrap into a tall column. Drop it (the tiles show the values). */
-@container (max-width: 460px) { .plot-head .plot-legend { display: none; } }
+/* Narrow plot: no room for the names next to the title. Keep each line's colour and value
+   (the eye too), drop the names; very narrow: values only. */
+@container (max-width: 460px) { .plot-head .plot-legend .pl-item > span { display: none; } .plot-legend { gap: 8px; } }
+@container (max-width: 260px) { .plot-head .plot-legend .pl-eye { display: none; } }
 @container (max-width: 260px) { .plot-stats { display: none; } }
 
 /* uPlot: theme its legend and cursor to match. */
@@ -503,6 +501,19 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 }
 .drawer[data-open="false"] { height: auto; }
 .drawer[data-open="false"] .drawer-panel { display: none; }
+/* Never squeezed below its own controls (the plots above shrink instead), and nothing in it
+   spills over the status bar: the terminal text is what gives way. */
+.drawer { flex: none; overflow: hidden; }
+.drawer[data-open="true"] { min-height: 170px; }
+.statusbar { flex: none; }
+/* Drag the drawer's top edge to resize it. */
+.drawer { position: relative; }
+.drawer-resize { position: absolute; left: 0; right: 0; top: -5px; height: 10px; cursor: ns-resize; z-index: 5; touch-action: none; }
+.drawer-resize::after { content: ""; position: absolute; left: 50%; top: 3px; width: 44px; height: 4px; margin-left: -22px;
+  border-radius: 2px; background: var(--border); transition: background .15s; }
+.drawer-resize:hover::after, .resizing-drawer .drawer-resize::after { background: var(--accent); }
+.drawer[data-open="false"] .drawer-resize { display: none; }
+.resizing-drawer, .resizing-drawer * { cursor: ns-resize !important; user-select: none; }
 .drawer[data-open="false"] #drawer-toggle svg { transform: rotate(180deg); }
 .drawer-tabs { display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-bottom: 1px solid var(--border); }
 .drawer[data-open="false"] .drawer-tabs { border-bottom: 0; }
@@ -555,6 +566,7 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 
 /* ---- terminal */
 .term-panel { display: flex; flex-direction: column; }
+.term-toolbar, .term-input { flex: none; }
 .term-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 .term {
   flex: 1;
@@ -564,6 +576,7 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
   font: 12px/1.5 var(--mono);
   white-space: pre-wrap;
   word-break: break-all;
+  overflow-anchor: none;      /* the terminal decides where it scrolls (see terminal.js) */
 }
 .term .ln { display: flex; gap: 10px; }
 .term .ts, .term .seq, .term .src { color: var(--muted); flex: none; }
@@ -813,7 +826,6 @@ body.dragging-channel .new-spot { pointer-events: none; }
 .pop-close:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
 
 /* At the zoom limit: no zoom-selection cursor over the plot. */
-.u-over.no-zoom { cursor: default; }
 
 /* A device no setup file matched: explain, and offer the place to pick one. */
 .device-banner { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 4px 8px; padding: 6px 10px;
@@ -845,3 +857,29 @@ body.dragging-channel .new-spot { pointer-events: none; }
 .help-table { border-collapse: collapse; margin: 6px 0 10px; font-size: 13px; }
 .help-table th, .help-table td { text-align: left; padding: 4px 10px 4px 0; vertical-align: top; border-bottom: 1px solid var(--border); }
 .help-table code { white-space: nowrap; }
+
+/* A selected plot (clicked): it takes the wheel (zoom) and dragging (move in time). */
+.plot.plot-selected { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.plot.plot-selected .u-over { cursor: grab; }
+.plot.plot-selected .u-over.panning { cursor: grabbing; }
+.plot:not(.plot-selected) .u-over { cursor: pointer; }
+/* The timeline scrollbar under a selected plot (mouse users: drag it to move in time). */
+.plot-scroll { position: relative; flex: none; height: 14px; margin: 4px 8px 2px 64px; border-radius: 7px;
+  background: var(--grid); cursor: pointer; touch-action: none; }
+.plot-scroll[hidden] { display: none; }
+.plot-scroll-thumb { position: absolute; top: 2px; bottom: 2px; min-width: 24px; border-radius: 5px;
+  background: var(--accent); opacity: .7; cursor: grab; }
+.plot-scroll-thumb:hover { opacity: .9; }
+.plot-scroll-thumb.dragging { opacity: 1; cursor: grabbing; }
+/* Vertical: a selected plot's y scale. Drag the plot up/down, drag (or wheel) the y axis to
+   stretch it, or use the scrollbar on the right; "Auto Y" goes back to the automatic range. */
+.plot .u-axis.y-drag { cursor: ns-resize; }
+.plot-vscroll { position: absolute; right: 3px; width: 10px; z-index: 4; border-radius: 5px;
+  background: var(--grid); cursor: pointer; touch-action: none; }
+.plot-vscroll[hidden] { display: none; }
+.plot-vscroll .plot-scroll-thumb { left: 2px; right: 2px; min-width: 0; min-height: 20px; }
+.plot-autoy { position: absolute; top: 2px; left: 70px; z-index: 4; font: inherit; font-size: 11px; font-weight: 600;
+  padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent); color: var(--accent);
+  background: var(--panel); cursor: pointer; }
+.plot-autoy:hover { background: var(--accent); color: #fff; }
+.plot-autoy[hidden] { display: none; }

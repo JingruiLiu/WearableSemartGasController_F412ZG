@@ -143,7 +143,10 @@ class FirmwareProtocol(unittest.TestCase):
         self.assertEqual(ctl["SWEEPPID"]["role"], "tuning")
         self.assertEqual(s.control_value(ctl["SWEEPPID"]), {"Kp": 0.1, "Ki": 2e-06, "Kd": 0.0})
         self.assertEqual(s.states["SWMODE"], "auto")
-        self.assertEqual(s.control_value(ctl["FLOWPID"]), {"Kp": 250, "Ki": 0.3, "Kd": 0.04})
+        # The flow PID defaults are tuned on the bench: read them from control.h, don't hard-code them.
+        src = (FW / "Core/Inc/control.h").read_text()
+        default = lambda k: float(re.search(rf"#define FLOW_{k}_DEFAULT\s+([-\d.eE]+)f?", src).group(1))
+        self.assertEqual(s.control_value(ctl["FLOWPID"]), {"Kp": default("KP"), "Ki": default("KI"), "Kd": default("KD")})
         self.assertEqual((ctl["FLOWPID"]["params"][0]["max"], ctl["FLOWPID"]["params"][0]["hard_max"]), (500, 2000))
         self.assertIn("FLOW_E", d["items"])
 

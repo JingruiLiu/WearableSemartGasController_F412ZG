@@ -99,6 +99,8 @@ class V2(unittest.TestCase):
         self.assertEqual(self.s.history[-1]["level"], "warn")
         self.assertEqual(self.s.history[-1]["pretty"], "⚠ SENSOR_CO2: CO2 sensor read failed")
         self.send("E,alarm,NO_FLOW,No flow")
+        alarm_line = [i for i in self.s.history if i["kind"] == "E" and i["level"] == "alarm"][-1]
+        self.assertEqual(alarm_line.get("pretty", alarm_line["text"]), "ALARM NO_FLOW: No flow")   # what the terminal shows: no emoji
         self.send("E,alarm,NO_FLOW,No flow")                               # repeated: not a second alarm
         self.assertEqual([(a["code"], a["active"]) for a in self.s.alarms.values()], [("NO_FLOW", True)])
         self.send("E,clear,NO_FLOW")

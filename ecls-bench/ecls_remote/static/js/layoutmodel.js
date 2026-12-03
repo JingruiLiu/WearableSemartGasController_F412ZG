@@ -91,7 +91,18 @@ export function normalize(l) {
       for (const [iid, e] of Object.entries(w.items && typeof w.items === "object" ? w.items : {})) {
         if (!e || !(STYLES.includes(e.show) || e.show === "control")) continue;
         if (e.show === "control" ? typeof e.control !== "string" : !Array.isArray(e.lines) || !e.lines.length) continue;
-        items[iid] = { ...e };
+        const item = { ...e };
+        if (item.show !== "control") {
+          // Repairs layouts saved by an older settings bug: a line listed twice, or the target
+          // also listed as a line (it then drew as neither).
+          item.lines = [...new Set(item.lines.filter((r) => typeof r === "string" && r !== item.target))];
+          if (!item.lines.length) {
+            if (typeof item.target !== "string") continue;
+            item.lines = [item.target];
+            delete item.target;
+          }
+        }
+        items[iid] = item;
       }
       workspaces.push({ id: w.id, name: String(w.name || "Workspace"), kind: "dash", items });
     }
@@ -118,8 +129,8 @@ export function canGauge() {
   return true;
 }
 
-// A widget's scale (plot y axis, tile bar, gauge dial). entry.range: absent = automatic,
-// "device" = the device's / setup file's min..max, [lo, hi] = fixed.
+// A widget's scale (plot y axis, gauge dial). entry.range: absent = automatic, [lo, hi] =
+// manual (typed in ⚙ → Range). "device" (from older layouts) = manual with the device's range.
 // Returns { mode: "auto" } or { mode: "device"|"fixed", lo, hi }.
 export function widgetScale(entry, ch) {
   if (Array.isArray(entry.range) && entry.range[1] > entry.range[0]) return { mode: "fixed", lo: entry.range[0], hi: entry.range[1] };

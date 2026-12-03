@@ -425,8 +425,14 @@ function saveDrawer(state) {
   try { localStorage.setItem(DRAWER_KEY, JSON.stringify(state)); } catch { /* not remembered */ }
 }
 const drawerState = { open: true, tab: "term", ...loadDrawer() };
+// The drawer's height (dragging its top edge), remembered with the rest. Kept between a
+// usable minimum and leaving room for the plots above.
+const DRAWER_MIN_PX = 170;            // tabs, terminal toolbar, a few lines, the command row
+function drawerMax() { return Math.max(DRAWER_MIN_PX, window.innerHeight - 220); }
 function applyDrawer() {
   $("drawer").dataset.open = String(drawerState.open);
+  const h = drawerState.height ? Math.min(drawerMax(), Math.max(DRAWER_MIN_PX, drawerState.height)) : null;
+  $("drawer").style.height = drawerState.open && h ? `${h}px` : "";
   $("drawer-toggle").setAttribute("aria-label", drawerState.open ? "Collapse drawer" : "Expand drawer");
   document.querySelectorAll(".drawer .tab").forEach((t) => t.setAttribute("aria-selected", String(t.dataset.tab === drawerState.tab)));
   document.querySelectorAll(".drawer-panel").forEach((p) => { p.hidden = p.dataset.panel !== drawerState.tab; });
@@ -439,6 +445,32 @@ document.querySelectorAll(".drawer .tab").forEach((t) => t.addEventListener("cli
   applyDrawer();
 }));
 $("drawer-toggle").addEventListener("click", () => { drawerState.open = !drawerState.open; applyDrawer(); });
+$("drawer-resize").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const handle = $("drawer-resize"), drawer = $("drawer");
+  const startY = e.clientY, startH = drawer.getBoundingClientRect().height;
+  handle.setPointerCapture(e.pointerId);
+  drawerState.open = true;
+  document.body.classList.add("resizing-drawer");
+  const move = (ev) => {
+    drawerState.height = Math.round(Math.min(drawerMax(), Math.max(DRAWER_MIN_PX, startH + (startY - ev.clientY))));
+    drawer.dataset.open = "true";
+    drawer.style.height = `${drawerState.height}px`;
+  };
+  const up = () => {
+    document.body.classList.remove("resizing-drawer");
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", up);
+    handle.removeEventListener("pointercancel", up);
+    applyDrawer();                                   // also remembers the height
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", up);
+  handle.addEventListener("pointercancel", up);
+});
+$("drawer-resize").addEventListener("dblclick", () => { delete drawerState.height; applyDrawer(); });
+window.addEventListener("resize", () => { if (drawerState.height) applyDrawer(); });
 applyDrawer();
 
 // ---------------------------------------------------------------- serial

@@ -63,6 +63,9 @@ function nearestValue(u, v, sidx, idx) {
   return "–";
 }
 
+// Wheel or pinch step: proportional to how far it moved, at most 10% per event.
+function wheelFactor(delta) { return Math.min(1.1, Math.max(1 / 1.1, Math.exp(delta * 0.003))); }
+
 function fmtValue(v) {
   return Math.abs(v) >= 10000 || Number.isInteger(v) ? v.toFixed(0) : String(Number(v.toPrecision(5)));
 }
@@ -143,6 +146,21 @@ function xTicks(view) {
   };
 }
 
+// One plot at a time can be "selected" (clicked). Only a selected plot takes the wheel (zoom)
+// and dragging (move through time); otherwise the wheel scrolls the page as usual and nothing
+// pauses by accident. A click anywhere else, or Esc, deselects it.
+let selected = null;
+function select(plot) {
+  if (selected === plot) return;
+  if (selected) selected.setSelected(false);
+  selected = plot;
+  if (plot) plot.setSelected(true);
+}
+document.addEventListener("pointerdown", (e) => {
+  if (selected && !selected.el.contains(e.target)) select(null);
+}, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") select(null); });
+
 export class Plot {
   // group: { key, sid, measured, target, extra }; colors: one per measured + extra channel;
   // view: shared window/axis/pause state.
@@ -163,6 +181,7 @@ export class Plot {
     this.el.querySelector(".plot-unit").textContent = group.multiAxis ? "" : group.measured.unit || "";
     container.appendChild(this.el);
     this.body = this.el.querySelector(".plot-body");
+    this.buildScrollbar();
     this.u = null;          // created on the first fit() with a real size, see fit()
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(this.body);
@@ -199,10 +218,19 @@ export class Plot {
     const axis = { stroke: ink, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 },
                    font: `11px ${css("--font")}` };
     const autoRange = (u, min, max) => (min === max ? [min - 1, max + 1] : uPlot.rangeNum(min, max, 0.1, true));
-    const yRange = g.yRange ? () => [...g.yRange] : autoRange;          // fixed in the widget's settings
+    // Each y scale: the user's own range while they have moved or stretched it on this plot
+    // (this.yOver, until "Auto Y"), else Manual from the widget's settings, else automatic.
+    // The automatic (or Manual) range is kept in this.yAuto for the vertical scrollbar.
+    this.yOver = this.yOver || {};
+    this.yAuto = {};
+    const yRange = (key) => (u, min, max) => {
+      const base = g.yRange ? [...g.yRange] : autoRange(u, min, max);
+      this.yAuto[key] = base;
+      return this.yOver[key] ? [...this.yOver[key]] : base;
+    };
     const scales = {
       x: { time: clock, range: () => [(this.windowStart() - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
-      y: { range: yRange },
+      y: { range: yRange("y") },
     };
     const axes = [{ ...axis, values: xTicks(view), space: 70 }, { ...axis, size: 64 }];
     if (g.multiAxis && this.units.length > 1) {
@@ -210,15 +238,16 @@ export class Plot {
       const colorOfUnit = (u) => this.colors[this.lines.findIndex((ch) => (ch.unit || "") === u)];
       axes[1] = { ...axis, size: 64, stroke: colorOfUnit(this.units[0]), label: this.units[0] || undefined, labelSize: 14 };
       this.units.slice(1).forEach((u, i) => {
-        scales[`y${i + 1}`] = { range: yRange };
+        scales[`y${i + 1}`] = { range: yRange(`y${i + 1}`) };
         axes.push({ ...axis, scale: `y${i + 1}`, side: 1, size: 60, grid: { show: false }, stroke: colorOfUnit(u),
                     label: u || undefined, labelSize: 14 });
       });
     }
     const opts = {
       width, height,
-      // Room above the top tick labels for the fps counter when there are axes on the right.
-      ...(g.multiAxis ? { padding: [18, 8, 0, 0] } : {}),
+      // Room on the right for the vertical scrollbar; above the top tick labels for the fps
+      // counter when there are axes on the right.
+      padding: g.multiAxis ? [18, 16, 0, 0] : [null, 16, null, null],
       series,
       scales,
       axes,
@@ -226,41 +255,75 @@ export class Plot {
       // the data, and has an eye per line to hide it for now.
       legend: { show: false },
       // The hover dot sits on the nearest real sample of each line (not between samples).
-      cursor: { drag: { x: true, y: false }, points: { size: 7 } },
+      // No drag-to-zoom: dragging a selected plot moves through time (below).
+      cursor: { drag: { x: false, y: false }, points: { size: 7 } },
       hooks: {
         draw: [(u) => drawMarks(u, this.marks(), this.origin())],
         setCursor: [() => this.updateLegend()],
-        // Drag across a plot to zoom all plots to that time span (this pauses the live view).
-        setSelect: [(u) => {
-          if (u.select.width > 4) {
-            const ms = (px) => u.posToVal(px, "x") * 1000 + this.origin();
-            view.zoomTo(ms(u.select.left), ms(u.select.left + u.select.width));
-          }
-          u.setSelect({ left: 0, width: 0, top: 0, height: 0 }, false);
-        }],
       },
     };
     this.u = new uPlot(opts, series.map(() => []), this.body);
     for (const i of this.hidden || []) this.u.setSeries(i + 1, { show: false });
     this.syncAxes();
-    this.buildLegend(series.length > 2 && !g.noLegend);
-    // Wheel / trackpad: move back and forward in time (zoomed: the zoomed span moves). With
-    // Ctrl/⌘ held, or a trackpad pinch (which arrives as Ctrl+wheel): zoom around the pointer.
+    this.buildLegend(!g.noLegend);          // every plot: name and value of each line in the title row
+    // Selected (clicked) plot: the wheel (or a trackpad pinch) zooms the time scale around the
+    // pointer; live, that just widens or narrows the window and stays live. A sideways trackpad
+    // swipe moves through time. Not selected: the wheel is left alone, so the page scrolls.
     this.u.over.addEventListener("wheel", (e) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        if (!e.deltaY) return;
-        const at = this.u.posToVal(e.offsetX, "x") * 1000 + this.origin();
-        // Gentle: proportional to how far the wheel or pinch moved, at most 10% per event.
-        view.zoomBy?.(Math.min(1.1, Math.max(1 / 1.1, Math.exp(e.deltaY * 0.004))), at);
+      if (selected !== this) return;
+      e.preventDefault();
+      if (e.shiftKey) {                                    // Shift + wheel: stretch the y scale at the pointer
+        const d = e.deltaY || e.deltaX;                    // (some browsers turn Shift + wheel into sideways)
+        if (d) this.zoomY(wheelFactor(d), null, 1 - e.offsetY / Math.max(1, this.u.bbox.height / devicePixelRatio));
         return;
       }
-      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-      if (!d) return;
-      e.preventDefault();
-      const span = view.zoom ? view.zoom[1] - view.zoom[0] : view.windowMs;
-      view.scrollBy?.(d * span / 1000);
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5) {
+        const span = view.zoom ? view.zoom[1] - view.zoom[0] : view.windowMs;
+        view.scrollBy?.(e.deltaX * span / Math.max(200, this.u.bbox.width / devicePixelRatio));
+        return;
+      }
+      if (!e.deltaY) return;
+      const at = this.u.posToVal(e.offsetX, "x") * 1000 + this.origin();
+      view.zoomBy?.(wheelFactor(e.deltaY), at);
     }, { passive: false });
+    // Click selects; on a selected plot, a left-button drag moves it freely: sideways along the
+    // timeline (the view pauses on the past while you look; "Back to live" returns) and up or
+    // down on this plot's y scale, both in one drag. Each direction only starts once the
+    // pointer has moved a few pixels that way, so a plain sideways drag leaves the scale alone
+    // and a plain up/down drag doesn't pause the view.
+    this.u.over.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || view.pickTime) return;          // note mode: the click picks a moment
+      if (selected !== this) { select(this); return; }
+      const startX = e.clientX, startY = e.clientY, dpr = devicePixelRatio;
+      const width = Math.max(50, this.u.bbox.width / dpr), height = Math.max(30, this.u.bbox.height / dpr);
+      let lastX = startX, lastY = startY, panX = false, panYOn = false;
+      this.u.over.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        if (!panX && Math.abs(ev.clientX - startX) >= 6) { panX = true; lastX = ev.clientX; }
+        if (!panYOn && Math.abs(ev.clientY - startY) >= 6) { panYOn = true; lastY = ev.clientY; }
+        if (panX || panYOn) this.u.over.classList.add("panning");
+        if (panYOn && ev.clientY !== lastY) {
+          this.panY((ev.clientY - lastY) / height);         // drag down = see higher values
+          lastY = ev.clientY;
+        }
+        if (panX && ev.clientX !== lastX) {
+          const span = view.zoom ? view.zoom[1] - view.zoom[0] : view.windowMs;
+          view.scrollBy?.(-(ev.clientX - lastX) * span / width);   // drag right = earlier in time
+          lastX = ev.clientX;
+        }
+      };
+      const up = () => {
+        this.u.over.classList.remove("panning");
+        this.u.over.removeEventListener("pointermove", move);
+        this.u.over.removeEventListener("pointerup", up);
+        this.u.over.removeEventListener("pointercancel", up);
+      };
+      this.u.over.addEventListener("pointermove", move);
+      this.u.over.addEventListener("pointerup", up);
+      this.u.over.addEventListener("pointercancel", up);
+    });
+    this.u.over.title = "Click to select: then scroll to zoom and drag to move in time";
+    this.buildYControls();
     // Note mode: a click picks the moment for the note.
     this.u.over.addEventListener("click", (e) => {
       if (!view.pickTime) return;
@@ -278,6 +341,162 @@ export class Plot {
     this.body.appendChild(this.stats);
     this.frames = 0;
     this.fpsT = performance.now();
+  }
+
+  // ---- vertical: this plot's own y scale (not saved; "Auto Y" or a double-click on the y axis
+  // goes back to the automatic or Manual range).
+  yKeys() { return this.u ? Object.keys(this.u.scales).filter((k) => k !== "x") : []; }
+
+  curY(key) {
+    const s = this.u.scales[key];
+    return Number.isFinite(s.min) && Number.isFinite(s.max) ? [s.min, s.max] : this.yAuto[key] || [0, 1];
+  }
+
+  setY(key, lo, hi) {
+    if (!(Number.isFinite(lo) && Number.isFinite(hi) && hi - lo > 1e-9 && hi - lo < 1e12)) return;
+    this.yOver[key] = [lo, hi];
+  }
+
+  applyY() {
+    if (!this.u) return;
+    this.u.setData(this.u.data, true);                 // the y range functions pick up yOver
+    const manual = Object.keys(this.yOver).length > 0;
+    if (this.autoBtn) this.autoBtn.hidden = !manual;
+    this.updateVScroll();
+  }
+
+  // Move every y scale by `frac` of its height (positive = up the scale).
+  panY(frac) {
+    for (const k of this.yKeys()) {
+      const [lo, hi] = this.curY(k), d = (hi - lo) * frac;
+      this.setY(k, lo + d, hi + d);
+    }
+    this.applyY();
+  }
+
+  // Stretch (factor < 1: the lines spread out) or shrink a y scale around a point `at`
+  // (0 = bottom, 1 = top of the plot). key null = all of this plot's y scales.
+  zoomY(factor, key = null, at = 0.5) {
+    at = Math.min(1, Math.max(0, at));
+    for (const k of key ? [key] : this.yKeys()) {
+      const [lo, hi] = this.curY(k), p = lo + (hi - lo) * at;
+      this.setY(k, p - (p - lo) * factor, p + (hi - p) * factor);
+    }
+    this.applyY();
+  }
+
+  resetY() {
+    this.yOver = {};
+    this.applyY();
+  }
+
+  // The y axis (drag it to stretch, double-click to reset), the "Auto Y" button and the
+  // vertical scrollbar of a selected plot.
+  buildYControls() {
+    const u = this.u;
+    [...u.root.querySelectorAll(".u-axis")].forEach((el, i) => {
+      if (i === 0) return;                             // the time axis
+      const key = u.axes[i].scale || "y";
+      const keyOf = () => (this.group.multiAxis ? key : null);   // a graph tab: only that axis
+      el.classList.add("y-drag");
+      el.title = "Drag up to stretch this scale, down to shrink it (double-click: automatic again)";
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        select(this);
+        let lastY = e.clientY;
+        el.setPointerCapture(e.pointerId);
+        const move = (ev) => {
+          this.zoomY(Math.exp((ev.clientY - lastY) * 0.01), keyOf());
+          lastY = ev.clientY;
+        };
+        const up = () => {
+          el.removeEventListener("pointermove", move);
+          el.removeEventListener("pointerup", up);
+          el.removeEventListener("pointercancel", up);
+        };
+        el.addEventListener("pointermove", move);
+        el.addEventListener("pointerup", up);
+        el.addEventListener("pointercancel", up);
+      });
+      el.addEventListener("wheel", (e) => {
+        if (selected !== this) return;
+        e.preventDefault();
+        const d = e.deltaY || e.deltaX;
+        if (d) this.zoomY(wheelFactor(d), keyOf());
+      }, { passive: false });
+      el.addEventListener("dblclick", (e) => { e.stopPropagation(); this.resetY(); });
+    });
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "plot-autoy";
+    btn.textContent = "Auto Y";
+    btn.title = "Back to the automatic vertical scale";
+    btn.hidden = !Object.keys(this.yOver).length;
+    btn.addEventListener("click", (e) => { e.stopPropagation(); this.resetY(); });
+    btn.addEventListener("dblclick", (e) => e.stopPropagation());
+    this.body.appendChild(btn);
+    this.autoBtn = btn;
+
+    const bar = document.createElement("div");
+    bar.className = "plot-vscroll";
+    bar.hidden = selected !== this;
+    bar.title = "Drag to move the scale up or down (click the track to jump)";
+    const thumb = document.createElement("div");
+    thumb.className = "plot-scroll-thumb";
+    bar.append(thumb);
+    this.body.appendChild(bar);
+    this.vscroll = bar;
+    this.vthumb = thumb;
+    bar.addEventListener("dblclick", (e) => e.stopPropagation());
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const [lo, hi] = this.vTrack(), h = bar.clientHeight || 1;   // fixed while dragging
+      if (e.target !== thumb) {                        // click on the track: centre the scale there
+        const at = hi - ((e.clientY - bar.getBoundingClientRect().top) / h) * (hi - lo);
+        const [clo, chi] = this.curY("y");
+        this.panY((at - (clo + chi) / 2) / (chi - clo));
+      }
+      let lastY = e.clientY;
+      bar.setPointerCapture(e.pointerId);
+      thumb.classList.add("dragging");
+      const move = (ev) => {
+        const [clo, chi] = this.curY("y");
+        this.panY(-((ev.clientY - lastY) * (hi - lo) / h) / (chi - clo));   // thumb down = lower values
+        lastY = ev.clientY;
+      };
+      const up = () => {
+        thumb.classList.remove("dragging");
+        bar.removeEventListener("pointermove", move);
+        bar.removeEventListener("pointerup", up);
+        bar.removeEventListener("pointercancel", up);
+      };
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("pointerup", up);
+      bar.addEventListener("pointercancel", up);
+    });
+  }
+
+  // What the vertical track stands for: the automatic range and what is on screen, plus half a
+  // screen either side once the scale has been moved (so there is always room to move it).
+  vTrack() {
+    const [clo, chi] = this.curY("y"), [alo, ahi] = this.yAuto.y || [clo, chi];
+    const pad = this.yOver.y ? (chi - clo) / 2 : 0;
+    return [Math.min(alo, clo) - pad, Math.max(ahi, chi) + pad];
+  }
+
+  updateVScroll() {
+    const bar = this.vscroll;
+    if (!bar || bar.hidden || !this.u) return;
+    const dpr = devicePixelRatio, bb = this.u.bbox;
+    bar.style.top = `${bb.top / dpr}px`;
+    bar.style.height = `${bb.height / dpr}px`;
+    const [lo, hi] = this.vTrack(), [clo, chi] = this.curY("y"), total = hi - lo || 1;
+    const size = Math.min(1, (chi - clo) / total), top = Math.min(1 - size, Math.max(0, (hi - chi) / total));
+    this.vthumb.style.height = `max(20px, ${size * 100}%)`;
+    this.vthumb.style.top = `min(${top * 100}%, calc(100% - max(20px, ${size * 100}%)))`;
   }
 
   // Left edge of the view. Live, it never goes back past the link's first connect: there is
@@ -356,14 +575,75 @@ export class Plot {
     this.badge.hidden = !this.view.badge;
     this.u.setData(data);
     if (this.u.cursor.idx === null || this.u.cursor.idx === undefined) this.updateLegend();
-    // At the zoom limit, dragging across the plot can't zoom in any further: don't offer it.
-    const span = this.view.zoom ? this.view.zoom[1] - this.view.zoom[0] : this.view.windowMs;
-    const canZoom = span > (this.view.minSpanMs || 0) + 1;
-    if (this.u.cursor.drag.x !== canZoom) {
-      this.u.cursor.drag.x = canZoom;
-      this.u.over.classList.toggle("no-zoom", !canZoom);
-      this.u.over.title = canZoom ? "" : "Zoomed in as far as it goes (− or Ctrl/⌘ + scroll to zoom out)";
-    }
+    this.updateScrollbar();
+    this.updateVScroll();
+  }
+
+  // A timeline scrollbar under a selected plot: the whole recorded history is the track, the
+  // part on screen is the thumb. Drag the thumb (or click the track) to move through time with
+  // a plain mouse, no trackpad needed. Moving away from now pauses, like dragging the plot.
+  buildScrollbar() {
+    const bar = document.createElement("div");
+    bar.className = "plot-scroll";
+    bar.hidden = true;
+    bar.title = "Drag to move through time (click the track to jump)";
+    const thumb = document.createElement("div");
+    thumb.className = "plot-scroll-thumb";
+    bar.append(thumb);
+    this.el.append(bar);
+    this.scrollbar = bar;
+    this.thumb = thumb;
+    const span = () => {                         // [oldest, newest] the track stands for
+      const v = this.view;
+      return v.replay ? [v.replay.start, v.replay.end] : [v.oldest?.() ?? v.x0, Date.now()];
+    };
+    bar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const [lo, hi] = span(), width = bar.clientWidth || 1, v = this.view;
+      if (e.target !== thumb) {                  // click on the track: centre the view there
+        const at = lo + ((e.clientX - bar.getBoundingClientRect().left) / width) * (hi - lo);
+        v.scrollBy?.(at - (v.x0 + v.x1) / 2);
+        this.updateScrollbar();
+      }
+      let lastX = e.clientX;
+      bar.setPointerCapture(e.pointerId);
+      thumb.classList.add("dragging");
+      const move = (ev) => {
+        const [a, b] = span();
+        v.scrollBy?.((ev.clientX - lastX) * (b - a) / width);
+        lastX = ev.clientX;
+        this.updateScrollbar();
+      };
+      const up = () => {
+        thumb.classList.remove("dragging");
+        bar.removeEventListener("pointermove", move);
+        bar.removeEventListener("pointerup", up);
+        bar.removeEventListener("pointercancel", up);
+      };
+      bar.addEventListener("pointermove", move);
+      bar.addEventListener("pointerup", up);
+      bar.addEventListener("pointercancel", up);
+    });
+  }
+
+  updateScrollbar() {
+    if (!this.scrollbar || this.scrollbar.hidden) return;
+    const v = this.view;
+    const [lo, hi] = v.replay ? [v.replay.start, v.replay.end] : [v.oldest?.() ?? v.x0, Date.now()];
+    const total = Math.max(hi - lo, v.x1 - v.x0, 1);
+    const width = Math.min(1, (v.x1 - v.x0) / total);
+    const left = Math.min(1 - width, Math.max(0, (v.x0 - lo) / total));
+    this.thumb.style.width = `max(24px, ${width * 100}%)`;
+    this.thumb.style.left = `min(${left * 100}%, calc(100% - max(24px, ${width * 100}%)))`;   // never past the end
+  }
+
+  setSelected(on) {
+    this.el.classList.toggle("plot-selected", on);
+    if (this.scrollbar) { this.scrollbar.hidden = !on; this.updateScrollbar(); }
+    if (this.vscroll) { this.vscroll.hidden = !on; this.updateVScroll(); }
+    if (this.u) this.u.over.title = on ? "Selected: scroll to zoom, drag to move in time and up or down (click outside or Esc to release)"
+      : "Click to select: then scroll to zoom and drag to move in time";
   }
 
   // The legend: one entry per line (and the target): colour, name, value (where the pointer
@@ -415,7 +695,15 @@ export class Plot {
     for (const { el, ch, si } of this.legendVals) {
       let text;
       if (idx !== null && idx !== undefined) text = nearestValue(this.u, this.u.data[si]?.[idx], si, idx);
-      else { const last = this.store.latest(ch.sid, ch.id); text = last ? fmtValue(last.v) : "–"; }
+      else {
+        // Not hovering: the value at the right edge of the view (the latest one when live, the
+        // value at that moment when scrolled back).
+        const ys = this.u.data[si];
+        let v = null;
+        if (ys) for (let i = ys.length - 1; i >= 0; i--) if (ys[i] != null) { v = ys[i]; break; }
+        if (v === null && !this.view.paused && !this.view.zoom) v = this.store.latest(ch.sid, ch.id)?.v ?? null;
+        text = v === null ? "–" : fmtValue(v);
+      }
       if (el.textContent !== text) el.textContent = text;
     }
   }
@@ -441,6 +729,7 @@ export class Plot {
   }
 
   destroy() {
+    if (selected === this) selected = null;
     this.resize.disconnect();
     if (this.u) this.u.destroy();
     this.el.remove();

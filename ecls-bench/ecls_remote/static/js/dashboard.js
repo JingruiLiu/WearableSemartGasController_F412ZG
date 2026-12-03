@@ -17,7 +17,6 @@ import { Workspace } from "./workspace.js";
 
 const RENDER_FPS = 20;
 const SLOTS = 8;            // categorical colours --series-1..8
-const WINDOWS_S = [5, 10, 30, 60, 300, 600, 1800, 3600];   // the Window choices; zooming live steps through them
 // Zoom limits. The device sends a value every ~0.5-1 s: zoomed in past ~5 s a plot would show
 // one or two points or none, so it stops there.
 const MIN_SPAN_MS = 5000, MAX_SPAN_MS = 6 * 3600_000;
@@ -46,8 +45,8 @@ export class Dashboard {
       replay: null,                    // a Replay while replaying: its cursor is "now"
       badge: "",                       // per-plot badge: unused (one banner above the tabs says it)
       pickTime: null,                  // note mode: (t_ms, x, y) => ..., set by recording.js
-      // Wheel over a plot: move back/forward in time. Live, that pauses the view on the past;
-      // the data keeps arriving (and recording) underneath.
+      // Dragging a selected plot (or a sideways swipe): move back/forward in time. Live, that
+      // pauses the view on the past; the data keeps arriving (and recording) underneath.
       scrollBy(ms) {
         if (this.zoom) {                                   // zoomed: move the zoomed span, keep its size
           const [a, b] = this.zoom, end = this.replay ? this.replay.end : Date.now();
@@ -63,6 +62,7 @@ export class Dashboard {
         self.dirty = true;
       },
       t0: (sid) => self.startedAt.get(sid),
+      oldest: () => self.oldestSample(),           // the start of what can be scrolled back to
       zoomTo(a, b) {
         let lo = Math.min(a, b), hi = Math.max(a, b);
         if (hi - lo < MIN_SPAN_MS) { const c = (lo + hi) / 2; lo = c - MIN_SPAN_MS / 2; hi = c + MIN_SPAN_MS / 2; }
@@ -72,19 +72,29 @@ export class Dashboard {
         if (!this.replay) self.setPaused(true);
         self.syncToolbar();
       },
-      // Zoom in (factor < 1) or out (> 1), around time `at` (default: the middle). Live and not
-      // zoomed, it steps the Window and stays live; otherwise it zooms the paused view.
+      // Zoom in (factor < 1) or out (> 1), around time `at` (default: the middle). It always
+      // changes the Window size (the menu shows it). Live, the view stays live; scrolled back
+      // (paused), it zooms around the pointer and stays where you are; "Back to live" then
+      // returns to the Window you had before scrolling back (setPaused).
       zoomBy(factor, at) {
         if (!this.zoom && !this.paused && !this.replay) {
-          // Live: step the Window once the zooming adds up to a full step (a wheel or pinch
-          // sends many small ones; each must not jump a whole step).
-          this.zoomAcc = (this.zoomAcc || 1) * factor;
-          if (this.zoomAcc < 1.45 && this.zoomAcc > 1 / 1.45) return;
-          const out = this.zoomAcc > 1;
-          this.zoomAcc = 1;
-          const s = this.windowMs / 1000;
-          const next = out ? WINDOWS_S.find((w) => w > s) : [...WINDOWS_S].reverse().find((w) => w < s);
-          if (next) self.setWindow(next);
+          this.windowMs = Math.min(MAX_SPAN_MS, Math.max(MIN_SPAN_MS, this.windowMs * factor));
+          self.syncWindowSelect();
+          self.dirty = true;
+          return;
+        }
+        if (this.paused && !this.replay) {
+          const b = this.zoom ? this.zoom[1] : this.pausedAt, a = this.zoom ? this.zoom[0] : b - this.windowMs;
+          const span = Math.min(MAX_SPAN_MS, Math.max(MIN_SPAN_MS, (b - a) * factor));
+          const c = at ?? (a + b) / 2;
+          let end = c - ((c - a) / (b - a)) * span + span;
+          end = Math.min(Date.now(), Math.max(self.oldestSample() + span, end));
+          this.zoom = null;
+          this.windowMs = span;
+          this.pausedAt = end;
+          self.syncWindowSelect();
+          self.syncToolbar();
+          self.dirty = true;
           return;
         }
         const now = this.replay ? this.replay.cursor : this.paused ? this.pausedAt : Date.now();
@@ -118,6 +128,8 @@ export class Dashboard {
     const e = this.els;
     e.window.addEventListener("change", () => {
       this.view.windowMs = Number(e.window.value) * 1000;
+      if (this.view.paused) this.view.liveWindowMs = this.view.windowMs;   // chosen, not zoomed: keep it
+      this.syncWindowSelect();
       this.view.zoom = null;
       this.dirty = true;
       this.syncToolbar();
@@ -131,16 +143,43 @@ export class Dashboard {
 
   setWindow(seconds) {
     this.view.windowMs = seconds * 1000;
-    if ([...this.els.window.options].some((o) => Number(o.value) === seconds)) this.els.window.value = String(seconds);
+    this.syncWindowSelect();
     this.view.zoom = null;
     this.dirty = true;
     this.syncToolbar();
   }
 
+  // The Window menu shows the window in use: one of its choices, or (after zooming with the
+  // wheel) an extra entry with the exact span.
+  syncWindowSelect() {
+    const sel = this.els.window, s = Math.round(this.view.windowMs / 1000);
+    let custom = sel.querySelector("option[data-custom]");
+    if ([...sel.options].some((o) => !o.dataset.custom && Number(o.value) === s)) {
+      custom?.remove();
+      sel.value = String(s);
+      return;
+    }
+    if (!custom) { custom = document.createElement("option"); custom.dataset.custom = "1"; sel.append(custom); }
+    custom.value = String(s);
+    custom.textContent = s < 120 ? `${s} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+    sel.value = String(s);
+  }
+
   setPaused(p) {
-    if (p && !this.view.paused) this.view.pausedAt = Date.now();
-    if (!p) this.view.zoom = null;
-    this.view.paused = p;
+    const v = this.view;
+    if (p && !v.paused) {
+      v.pausedAt = Date.now();
+      v.liveWindowMs = v.windowMs;                 // what "Back to live" goes back to
+    }
+    if (!p) {
+      v.zoom = null;
+      if (v.paused && v.liveWindowMs) {            // zoomed while scrolled back: undo that
+        v.windowMs = v.liveWindowMs;
+        this.syncWindowSelect();
+      }
+      v.liveWindowMs = null;
+    }
+    v.paused = p;
     this.dirty = true;
     this.syncToolbar();
   }
@@ -156,8 +195,8 @@ export class Dashboard {
   syncBanner() {
     const v = this.view, e = this.els;
     let text = "";
-    if (v.zoom) text = `Zoomed in: ${clock(v.zoom[0])} – ${clock(v.zoom[1])}. Scroll to move through time; Ctrl/⌘ + scroll or − to zoom out.`;
-    else if (v.paused && !v.replay) text = `Paused at ${clock(v.pausedAt)}. Live data is still arriving (and recording). Scroll to move through time.`;
+    if (v.zoom) text = `Zoomed in: ${clock(v.zoom[0])} – ${clock(v.zoom[1])}. On a selected plot: scroll to zoom, drag to move in time.`;
+    else if (v.paused && !v.replay) text = `Paused at ${clock(v.pausedAt)}. Live data is still arriving (and recording). Drag a selected plot, or its scrollbar, to move in time.`;
     if (e.banner.dataset.text === text) return;
     e.banner.dataset.text = text;
     e.banner.hidden = !text;

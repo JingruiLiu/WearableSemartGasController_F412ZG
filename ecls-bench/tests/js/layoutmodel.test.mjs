@@ -93,6 +93,13 @@ eq(M.niceRange([]), [0, 100], "no values: 0-100");
 
 // Checking layouts: format 1 (old) is not used; junk widgets are dropped; graph tabs kept.
 eq(M.normalize({ v: 2, workspaces: [{ id: "a", name: "A", items: {} }] }), null, "old format ignored");
+// Layouts saved by the old Line/Target settings bug: duplicate lines, the target also a line.
+const fixed = M.normalize({ v: 3, workspaces: [{ id: "m", name: "M", kind: "dash", items: {
+  p1: { show: "plot", lines: ["egco2", "tegco2", "tegco2"], target: "tegco2", x: 0, y: 0, w: 6, h: 4 },
+  p2: { show: "plot", lines: ["tegco2"], target: "tegco2" } } }] });
+eq(fixed.workspaces[0].items.p1.lines, ["egco2"], "duplicate lines and the target removed from lines");
+eq(fixed.workspaces[0].items.p1.target, "tegco2", "target kept");
+eq([fixed.workspaces[0].items.p2.lines, fixed.workspaces[0].items.p2.target], [["tegco2"], undefined], "only the target: it becomes the line");
 const n = M.normalize({ v: 3, active: "nope", workspaces: [
   { id: "a", name: "A", items: { ok: { show: "plot", lines: ["x"] }, bad: { show: "pie", lines: ["x"] }, empty: { show: "tile", lines: [] } } },
   { id: "g", name: "G", kind: "graph", lines: ["x", 3] }] });
