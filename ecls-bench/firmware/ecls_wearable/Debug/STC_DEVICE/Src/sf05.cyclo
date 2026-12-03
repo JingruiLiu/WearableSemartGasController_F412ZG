@@ -1,0 +1,7 @@
+../STC_DEVICE/Src/sf05.c:27:9:SF05_WriteCommand	2
+../STC_DEVICE/Src/sf05.c:49:9:SF05_ReadCommandResult	3
+../STC_DEVICE/Src/sf05.c:77:9:SF05_ReadCommandResultWithTimeout	3
+../STC_DEVICE/Src/sf05.c:98:9:SF05_GetFlow	4
+../STC_DEVICE/Src/sf05.c:119:9:SF05_GetSerialNumber	6
+../STC_DEVICE/Src/sf05.c:151:9:SF05_SoftReset	1
+../STC_DEVICE/Src/sf05.c:161:9:SF05_CheckCrc	5

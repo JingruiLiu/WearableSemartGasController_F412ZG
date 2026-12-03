@@ -66,8 +66,8 @@ typedef enum
 /* Flow loop (inner): measured flow -> blower PWM [0..1000].
  * Kp folds in the former "20.8 * output" scale, so the PID output IS the PWM.
  * PLACEHOLDERS - tune on hardware; also settable at runtime via [PID] over UART. */
-#define FLOW_KP_DEFAULT    250.0f
-#define FLOW_KI_DEFAULT    0.3f
+#define FLOW_KP_DEFAULT    90.0f
+#define FLOW_KI_DEFAULT    0.1f
 #define FLOW_KD_DEFAULT    0.04f
 #define FLOW_OUT_MIN       110.0f
 #define FLOW_OUT_MAX       1000.0f
