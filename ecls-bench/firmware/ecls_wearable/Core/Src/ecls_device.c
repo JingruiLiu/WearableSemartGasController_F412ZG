@@ -2,14 +2,14 @@
  * the PC may call, events and alarms, and the three port functions for ecls_link.c.
  *
  * Rule for this file: it never changes how the original control works. Commands from the PC call
- * the firmware's own setters (Set_tEGCO2, Set_Manual_Sweep, Set_PID_Sweep, PID_Sweep_Init) exactly as
+ * the firmware's own setters (Set_tEGCO2, Set_Manual_Sweep, Set_PID_Sweep, PID_Sweep_Init, PID_Flow_Init) exactly as
  * the old [..] commands did; the values shown come from ECLS, filled in by the original code.
  *
  * The firmware's settings live in control.c as static variables, so this file keeps a copy of each one
  * it sets (tegco2, manual_sweep, ...) and reports that. Nothing else changes them any more:
  * the old [..] commands on USART1 are gone (option C), so the copies can't go stale.
  *
- * LIMITS: tEGCO2 20-60 mmHg and the sweep PID gain limits are PLACEHOLDERS to confirm with
+ * LIMITS: tEGCO2 20-60 mmHg and the sweep and flow PID gain limits are PLACEHOLDERS to confirm with
  * The firmware author. Manual sweep 0.7-20 LPM is SWEEP_OUT_MIN/MAX in control.h. The hard limits are how far
  * an operator may override after confirming on the PC; nothing ever goes past them.
  */
@@ -69,6 +69,15 @@ static int set_sweep_pid(const float *k)  /* the firmware's [PID]: PID_Sweep_Ini
     return 0;
 }
 
+static int set_flow_pid(const float *k)  /* the original [PID] command: PID_Flow_Init, integrator reset as in the original */
+{
+    PID_Flow_Init(k[0], k[1], k[2]);
+    flow_kp = k[0];
+    flow_ki = k[1];
+    flow_kd = k[2];
+    return 0;
+}
+
 /* ---- the tables (what DESC sends) --------------------------------------------------------- */
 #define DEG_C "\xC2\xB0" "C"
 
@@ -79,7 +88,7 @@ static const ecls_info_t info[] = {
 static const ecls_list_t sections[] = {   /* the channel list's sections, in this order */
     {"Sweep flow", "FLOW|FLOW_SP|MSWEEP|SWMODE|PWM"},
     {"CO2", "EGCO2|TEGCO2|CO2|TEMP"},
-    {"Flow PID", "FLOW_OUT|FLOW_P|FLOW_I|FLOW_D|FLOW_KP|FLOW_KI|FLOW_KD"},
+    {"Flow PID", "FLOW_OUT|FLOW_E|FLOW_P|FLOW_I|FLOW_D|FLOWPID_Kp|FLOWPID_Ki|FLOWPID_Kd"},
     {"Sweep PID", "SWEEP_OUT|SWEEP_E|SWEEP_P|SWEEP_I|SWEEP_D|SWEEPPID_Kp|SWEEPPID_Ki|SWEEPPID_Kd"},
 };
 
@@ -91,12 +100,14 @@ static const ecls_ch_t channels[] = {     /* id, label, unit, min, max, role, hi
     {"CO2",       "Exhaust CO2",      "vol%", 0.0f, 10.0f,   "main", "tile",  &ECLS.co2},
     {"TEMP",      "CO2 sensor temp",  DEG_C,  0.0f, 60.0f,   "diag", "",      &ECLS.temp},
     {"FLOW_OUT",  "Flow PID output",  "",     0.0f, 1000.0f, "diag", "",      &ECLS.flow_out},
+    {"FLOW_E",    "Flow error",       "LPM",  NAN,  NAN,     "diag", "",      &ECLS.flow_e},
     {"FLOW_P",    "Flow P",           "",     NAN,  NAN,     "diag", "",      &ECLS.flow_p},
     {"FLOW_I",    "Flow I",           "",     NAN,  NAN,     "diag", "",      &ECLS.flow_i},
     {"FLOW_D",    "Flow D",           "",     NAN,  NAN,     "diag", "",      &ECLS.flow_d},
-    {"FLOW_KP",   "Flow Kp",          "",     NAN,  NAN,     "diag", "",      &flow_kp},
-    {"FLOW_KI",   "Flow Ki",          "",     NAN,  NAN,     "diag", "",      &flow_ki},
-    {"FLOW_KD",   "Flow Kd",          "",     NAN,  NAN,     "diag", "",      &flow_kd},
+    /* "<action id>_<param id>": the PC fills the Flow PID fields with these */
+    {"FLOWPID_Kp", "Flow Kp",         "",     NAN,  NAN,     "diag", "",      &flow_kp},
+    {"FLOWPID_Ki", "Flow Ki",         "",     NAN,  NAN,     "diag", "",      &flow_ki},
+    {"FLOWPID_Kd", "Flow Kd",         "",     NAN,  NAN,     "diag", "",      &flow_kd},
     {"SWEEP_OUT", "Sweep PID output", "LPM",  0.7f, 20.0f,   "diag", "",      &ECLS.sweep_out},
     {"SWEEP_E",   "Sweep error",      "mmHg", NAN,  NAN,     "diag", "",      &ECLS.sweep_e},
     {"SWEEP_P",   "Sweep P",          "",     NAN,  NAN,     "diag", "",      &ECLS.sweep_p},
@@ -127,8 +138,17 @@ static const ecls_param_t sweep_pid_params[] = {   /* id, min, max, step, hard m
     {"Kd", 0.0f, 10.0f,   0.01f,     0.0f, 100.0f},
 };
 
+/* Flow PID: error in LPM, output = blower PWM 110-1000. Start-up gains Kp 250, Ki 0.3, Kd 0.04
+ * (FLOW_K*_DEFAULT); the normal ranges leave room around them. PLACEHOLDERS to confirm. */
+static const ecls_param_t flow_pid_params[] = {    /* id, min, max, step, hard min, hard max */
+    {"Kp", 0.0f, 500.0f,  0.1f,      0.0f, 2000.0f},
+    {"Ki", 0.0f, 1.0f,    0.001f,    0.0f, 10.0f},
+    {"Kd", 0.0f, 1.0f,    0.001f,    0.0f, 10.0f},
+};
+
 static const ecls_act_t actions[] = {
     {"SWEEPPID", "Sweep PID", "tuning", sweep_pid_params, ECLS_COUNT(sweep_pid_params), set_sweep_pid},
+    {"FLOWPID",  "Flow PID",  "tuning", flow_pid_params, ECLS_COUNT(flow_pid_params), set_flow_pid},
 };
 
 static const ecls_list_t groups[] = {     /* drawn on one plot */

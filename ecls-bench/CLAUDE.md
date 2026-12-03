@@ -108,7 +108,9 @@ commands; the long-term goal is a universal, self-describing lab data platform
   "ECLS-Remote: report" lines in control.c/co2.c). All changes listed in
   firmware/ecls_wearable/ECLS_REMOTE_CHANGES.md (for the firmware author). Builds with CubeIDE's arm-none-eabi-gcc
   (63.6 KB); NOT flashed yet. User decisions: tEGCO2 SET also switches to auto; flow PID gains
-  reported, NOT settable (user said no FLOWPID action); overrides need a confirm; sanity hard limits
+  settable since 2026-12-01 (user asked: DO,FLOWPID -> PID_Flow_Init, limits Kp 0-500/Ki 0-1/Kd 0-1,
+  hard 0-2000/0-10/0-10 = my placeholders; gain channels renamed FLOWPID_Kp/Ki/Kd; FLOW_E reported);
+  overrides need a confirm; sanity hard limits
   (tEGCO2 0-100, gains Kp 0-100 / Ki 0-0.1 / Kd 0-100, manual sweep none) = my choice, user didn't
   answer that question. Placeholders for the firmware author: tEGCO2 20-60, sweep gain limits.
   Tell the firmware author: flow_I winds up when flow reads 0 without an error; Get_Flow(0) in main loop writes to

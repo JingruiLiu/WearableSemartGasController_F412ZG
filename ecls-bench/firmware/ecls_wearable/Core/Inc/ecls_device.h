@@ -17,7 +17,7 @@ typedef struct {
     float    egco2;       /* EGCO2 [mmHg] as the sweep PID uses it (control.c, Sweep_Setpoint) */
     float    co2;         /* exhaust CO2 [vol%] (co2.c, Get_CO2) */
     float    temp;        /* CO2 sensor temperature [degC] (co2.c, Get_CO2) */
-    float    flow_out, flow_p, flow_i, flow_d;               /* flow PID */
+    float    flow_out, flow_e, flow_p, flow_i, flow_d;       /* flow PID (flow_e = setpoint - flow [LPM]) */
     float    sweep_out, sweep_e, sweep_p, sweep_i, sweep_d;  /* sweep PID (auto mode only) */
     uint16_t co2_error;   /* last CO2 read status, 0 = ok (Flow_Control) */
     uint16_t flow_error;  /* last flow read status, 0 = ok (Flow_Control) */

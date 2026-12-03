@@ -149,8 +149,6 @@ int main(void)
 
 	  Act_Blower(BLOWER_M1);
 
-	  Get_Flow(0);
-
 //	  Get_Pressure();
 	  HAL_Delay(500);
 

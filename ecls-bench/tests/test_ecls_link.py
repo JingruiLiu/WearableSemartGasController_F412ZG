@@ -92,7 +92,10 @@ class FirmwareProtocol(unittest.TestCase):
                           ("SET,SWMODE,manual", "ACK"), ("DO,SWEEPPID,0.2,0.00001,0", "ACK"),
                           ("SET,TEGCO2,70", "NAK"), ("SET,TEGCO2,70,OVERRIDE", "ACK"),
                           ("SET,TEGCO2,101,OVERRIDE", "NAK"), ("DO,SWEEPPID,20,0,0", "NAK"),
-                          ("DO,SWEEPPID,20,0,0,OVERRIDE", "ACK")]:
+                          ("DO,SWEEPPID,20,0,0,OVERRIDE", "ACK"),
+                          ("DO,FLOWPID,200,0.2,0.01", "ACK"), ("DO,FLOWPID,1000,0,0", "NAK"),
+                          ("DO,FLOWPID,1000,0,0,OVERRIDE", "ACK"), ("DO,FLOWPID,3000,0,0,OVERRIDE", "NAK"),
+                          ("DO,FLOWPID,1,2", "NAK")]:
             reply, _ = c.command(cmd)
             self.assertIsNotNone(reply, cmd)
             self.assertEqual(reply.kind, want, f"{cmd} -> {reply.text}")
@@ -105,6 +108,8 @@ class FirmwareProtocol(unittest.TestCase):
             "PID_Sweep_Init(0.2,1e-05,0)",                   # [PID] (sweep), integrator reset as in the original
             "Set_PID_Sweep()", "Set_tEGCO2(70)",             # the override
             "PID_Sweep_Init(20,0,0)",
+            "PID_Flow_Init(200,0.2,0.01)",                   # [PID] in the original: the flow PID
+            "PID_Flow_Init(1000,0,0)",                       # override; 3000 is past the hard limit
         ])
 
     def test_pc_session_builds_the_screen_from_it(self):
@@ -121,7 +126,7 @@ class FirmwareProtocol(unittest.TestCase):
         s.attach(Conn())
         end = time.monotonic() + 4
         while time.monotonic() < end and not (s.desc_state == "ok" and s.samples.get("SWEEPPID_Kp")
-                                              and "SWMODE" in s.states):
+                                              and s.samples.get("FLOWPID_Kp") and "SWMODE" in s.states):
             s.feed(link.read(0.05))
             s.tick()
         self.assertEqual(s.desc_state, "ok", [i["text"] for i in s.history][-10:])
@@ -130,7 +135,7 @@ class FirmwareProtocol(unittest.TestCase):
         self.assertEqual([x["name"] for x in d["sections"]], ["Sweep flow", "CO2", "Flow PID", "Sweep PID"])
         self.assertEqual(d["items"]["EGCO2"]["topic"], "CO2")
         ctl = {c["id"]: c for c in s.controls()}
-        self.assertEqual(sorted(ctl), ["MSWEEP", "SWEEPPID", "SWMODE", "TEGCO2"])
+        self.assertEqual(sorted(ctl), ["FLOWPID", "MSWEEP", "SWEEPPID", "SWMODE", "TEGCO2"])
         self.assertEqual((ctl["TEGCO2"]["min"], ctl["TEGCO2"]["max"], ctl["TEGCO2"]["hard_min"], ctl["TEGCO2"]["hard_max"]),
                          (20, 60, 0, 100))
         self.assertNotIn("hard_min", ctl["MSWEEP"])               # manual sweep: no override
@@ -138,7 +143,9 @@ class FirmwareProtocol(unittest.TestCase):
         self.assertEqual(ctl["SWEEPPID"]["role"], "tuning")
         self.assertEqual(s.control_value(ctl["SWEEPPID"]), {"Kp": 0.1, "Ki": 2e-06, "Kd": 0.0})
         self.assertEqual(s.states["SWMODE"], "auto")
-        self.assertEqual(s.samples["FLOW_KP"][-1][1], 250)        # read-only flow gains
+        self.assertEqual(s.control_value(ctl["FLOWPID"]), {"Kp": 250, "Ki": 0.3, "Kd": 0.04})
+        self.assertEqual((ctl["FLOWPID"]["params"][0]["max"], ctl["FLOWPID"]["params"][0]["hard_max"]), (500, 2000))
+        self.assertIn("FLOW_E", d["items"])
 
     def test_boot_text_events_and_alarms(self):
         def lines(scenario, seconds):

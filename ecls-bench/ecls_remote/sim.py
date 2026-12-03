@@ -135,12 +135,13 @@ class Wearable:
         ("CO2", "Exhaust CO2", "vol%", 0, 10, "main", "tile"),
         ("TEMP", "CO2 sensor temp", "°C", 0, 60, "diag", ""),
         ("FLOW_OUT", "Flow PID output", "", 0, 1000, "diag", ""),
+        ("FLOW_E", "Flow error", "LPM", "", "", "diag", ""),
         ("FLOW_P", "Flow P", "", "", "", "diag", ""),
         ("FLOW_I", "Flow I", "", "", "", "diag", ""),
         ("FLOW_D", "Flow D", "", "", "", "diag", ""),
-        ("FLOW_KP", "Flow Kp", "", "", "", "diag", ""),
-        ("FLOW_KI", "Flow Ki", "", "", "", "diag", ""),
-        ("FLOW_KD", "Flow Kd", "", "", "", "diag", ""),
+        ("FLOWPID_Kp", "Flow Kp", "", "", "", "diag", ""),
+        ("FLOWPID_Ki", "Flow Ki", "", "", "", "diag", ""),
+        ("FLOWPID_Kd", "Flow Kd", "", "", "", "diag", ""),
         ("SWEEP_OUT", "Sweep PID output", "LPM", 0.7, 20, "diag", ""),
         ("SWEEP_E", "Sweep error", "mmHg", "", "", "diag", ""),
         ("SWEEP_P", "Sweep P", "", "", "", "diag", ""),
@@ -156,10 +157,11 @@ class Wearable:
     }
     MODES = {"SWMODE": ["Sweep mode", ["auto", "manual"], "auto"]}
     ACTS = {"SWEEPPID": ["Sweep PID", [("Kp", 0, 10, 0.01, 0, 100), ("Ki", 0, 0.001, 0.000001, 0, 0.1),
-                                       ("Kd", 0, 10, 0.01, 0, 100)], "tuning", [0.1, 0.000002, 0.0]]}
-    FLOW_GAINS = (250.0, 0.3, 0.04)
+                                       ("Kd", 0, 10, 0.01, 0, 100)], "tuning", [0.1, 0.000002, 0.0]],
+            "FLOWPID": ["Flow PID", [("Kp", 0, 500, 0.1, 0, 2000), ("Ki", 0, 1, 0.001, 0, 10),
+                                     ("Kd", 0, 1, 0.001, 0, 10)], "tuning", [250.0, 0.3, 0.04]]}
     SECTIONS = [("Sweep flow", "FLOW|FLOW_SP|MSWEEP|SWMODE|PWM"), ("CO2", "EGCO2|TEGCO2|CO2|TEMP"),
-                ("Flow PID", "FLOW_OUT|FLOW_P|FLOW_I|FLOW_D|FLOW_KP|FLOW_KI|FLOW_KD"),
+                ("Flow PID", "FLOW_OUT|FLOW_E|FLOW_P|FLOW_I|FLOW_D|FLOWPID_Kp|FLOWPID_Ki|FLOWPID_Kd"),
                 ("Sweep PID", "SWEEP_OUT|SWEEP_E|SWEEP_P|SWEEP_I|SWEEP_D|SWEEPPID_Kp|SWEEPPID_Ki|SWEEPPID_Kd")]
     GROUPS = [("Sweep flow", "FLOW|FLOW_SP"), ("EGCO2", "EGCO2|TEGCO2"),
               ("Flow PID terms", "FLOW_P|FLOW_I|FLOW_D"), ("Sweep PID terms", "SWEEP_P|SWEEP_I|SWEEP_D")]
@@ -214,8 +216,10 @@ class Wearable:
             v["FLOW_SP"] = sp["MSWEEP"][6]
         broken = self.fault == "noflow" and (t % 90) >= 60
         flow_err = v["FLOW_SP"] - v["FLOW"]
-        v["FLOW_P"] = 250 * flow_err / 10
-        v["FLOW_I"] = max(-500.0, min(500.0, v["FLOW_I"] + flow_err * dt * 5))
+        fkp, fki, _ = self.ACTS["FLOWPID"][3]       # a toy model, scaled so the start-up gains look as before
+        v["FLOW_E"] = flow_err
+        v["FLOW_P"] = fkp * flow_err / 10
+        v["FLOW_I"] = max(-500.0, min(500.0, v["FLOW_I"] + flow_err * dt * fki * 50 / 3))
         v["FLOW_D"] = 0.0
         v["FLOW_OUT"] = max(110.0, min(1000.0, 60 * v["FLOW_SP"] + v["FLOW_P"] + v["FLOW_I"]))
         if broken:
@@ -226,7 +230,7 @@ class Wearable:
         v["EGCO2"] += (160 / (v["FLOW"] + 3) - v["EGCO2"]) * min(1.0, dt / 3)
         v["CO2"] = v["EGCO2"] / 7.6
         v["TEMP"] = 23 + 0.3 * math.sin(t / 30)
-        v["FLOW_KP"], v["FLOW_KI"], v["FLOW_KD"] = self.FLOW_GAINS
+        v["FLOWPID_Kp"], v["FLOWPID_Ki"], v["FLOWPID_Kd"] = self.ACTS["FLOWPID"][3]
         v["SWEEPPID_Kp"], v["SWEEPPID_Ki"], v["SWEEPPID_Kd"] = self.ACTS["SWEEPPID"][3]
         # NO_FLOW: blower at >= 99 % but < 0.2 LPM for 10 s (as ecls_device.c)
         self.noflow_s = self.noflow_s + dt if v["PWM"] >= 990 and v["FLOW"] < 0.2 else 0.0
@@ -239,8 +243,8 @@ class Wearable:
         g = lambda k: f"{k},{v[k]:.6g}"
         out.append("T," + ",".join(g(k) for k in ("FLOW", "FLOW_SP", "PWM", "EGCO2", "CO2", "TEMP")))
         out.append(f"T,TEGCO2,{sp['TEGCO2'][6]:g},MSWEEP,{sp['MSWEEP'][6]:g},SWMODE,{self.MODES['SWMODE'][2]}")
-        out.append("T," + ",".join(g(k) for k in ("FLOW_OUT", "FLOW_P", "FLOW_I", "FLOW_D",
-                                                  "FLOW_KP", "FLOW_KI", "FLOW_KD")))
+        out.append("T," + ",".join(g(k) for k in ("FLOW_OUT", "FLOW_E", "FLOW_P", "FLOW_I", "FLOW_D")))
+        out.append("T," + ",".join(g(k) for k in ("FLOWPID_Kp", "FLOWPID_Ki", "FLOWPID_Kd")))
         out.append("T," + ",".join(g(k) for k in ("SWEEP_OUT", "SWEEP_E", "SWEEP_P", "SWEEP_I", "SWEEP_D")))
         out.append("T," + ",".join(g(k) for k in ("SWEEPPID_Kp", "SWEEPPID_Ki", "SWEEPPID_Kd")))
         return out

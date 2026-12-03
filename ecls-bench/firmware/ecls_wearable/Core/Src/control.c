@@ -224,9 +224,11 @@ float Flow_Control(void)
 	printf("[flow_P = %.3f]", flow_pid.p_term);
 	printf("[flow_I = %.3f]", flow_pid.i_term);
 	printf("[flow_D = %.3f] \r\n", flow_pid.d_term);
+	printf("[flow_E = %.3f] \r\n", error);
 	printf("[pidFlow = %f] \r\n", flow_pid.output);
 	ECLS.pwm = last_pwm;                        /* ECLS-Remote: report */
 	ECLS.flow_out = flow_pid.output;
+	ECLS.flow_e = error;
 	ECLS.flow_p = flow_pid.p_term;
 	ECLS.flow_i = flow_pid.i_term;
 	ECLS.flow_d = flow_pid.d_term;

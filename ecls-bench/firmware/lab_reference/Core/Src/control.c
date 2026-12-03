@@ -196,6 +196,7 @@ float Flow_Control(void)
 	printf("[flow_P = %.3f]", flow_pid.p_term);
 	printf("[flow_I = %.3f]", flow_pid.i_term);
 	printf("[flow_D = %.3f] \r\n", flow_pid.d_term);
+	printf("[flow_E = %.3f] \r\n", error);
 	printf("[pidFlow = %f] \r\n", flow_pid.output);
 	printf("[Plot][Current Flow: %.3f] [Flow Setpoint: %.3f] \r\n", currFlow, setpoint);
 
