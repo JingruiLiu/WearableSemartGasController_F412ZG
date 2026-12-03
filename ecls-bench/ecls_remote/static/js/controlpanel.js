@@ -186,10 +186,12 @@ class Widget {
     const hasRange = Number.isFinite(c.min) && Number.isFinite(c.max);
     const hard = Number.isFinite(c.hard_min) && Number.isFinite(c.hard_max);
     if (hard) Object.assign(this.number, { min: c.hard_min, max: c.hard_max });   // typing past normal = override
-    const range = el("span", "ctl-range", hasRange ? `${fmt(c.min)}–${fmt(c.max)}` : "");
+    const unit = c.unit ? ` ${c.unit}` : "";
+    // The allowed range, with its unit; a value that can be overridden says how far, in words.
+    const range = el("span", "ctl-range", hasRange ? `${fmt(c.min)}–${fmt(c.max)}${unit}` : "");
     range.title = hasRange ? `Allowed: ${fmt(c.min)} to ${fmt(c.max)}${c.unit ? " " + c.unit : ""}` +
       (hard ? `; can be overridden (with a confirmation) up to ${fmt(c.hard_min)} to ${fmt(c.hard_max)}` : "") : "No range given";
-    if (hard) range.textContent += " ⚑";
+    if (hard && hasRange) range.textContent += ` (override up to ${fmt(c.hard_min)}–${fmt(c.hard_max)})`;
     this.slider.addEventListener("input", () => { this.dirty = true; this.number.value = this.slider.value; });
     this.number.addEventListener("input", () => { this.dirty = true; this.slider.value = this.number.value; });
     this.number.addEventListener("keydown", (e) => { if (e.key === "Enter") this.submit(); if (e.key === "Escape") this.revert(); });
@@ -245,12 +247,17 @@ class Widget {
       inp.title = p.min !== null && p.max !== null ? `Normal ${fmt(p.min)} to ${fmt(p.max)}` +
         (hard ? `; can be overridden (with a confirmation) up to ${fmt(p.hard_min)} to ${fmt(p.hard_max)}` : "") : "";
       inp.addEventListener("input", () => { this.dirty = true; });
-      lab.append(inp);
+      // The allowed range in words, as next to a setpoint's Set.
+      const has = Number.isFinite(p.min) && Number.isFinite(p.max);
+      const range = el("span", "ctl-range", has ? `${fmt(p.min)}–${fmt(p.max)}` +
+        (hard ? ` (override up to ${fmt(p.hard_min)}–${fmt(p.hard_max)})` : "") : "");
+      lab.append(range, inp);
       this.root.append(lab);
       this.inputs.push(inp);
       return [p.id, inp];
     });
-    const b = el("button", "btn ghost ctl-action", params.length ? "Send" : this.c.label);
+    // Same look as a setpoint's Set: one press sends all the values above together.
+    const b = el("button", "btn ctl-action", params.length ? `Set ${this.c.label}` : this.c.label);
     b.type = "button";
     b.addEventListener("click", () => {
       const value = Object.fromEntries(this.paramInputs.map(([id, inp]) => [id, inp.value]));

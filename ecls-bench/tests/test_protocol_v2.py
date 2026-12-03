@@ -133,3 +133,29 @@ class V2(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeviceClock(unittest.TestCase):
+    """Sample times come from the device's clock (see session.py)."""
+
+    def feed(self, s, seq, ms, now):
+        from unittest import mock
+        with mock.patch("ecls_remote.session._now_ms", return_value=now):
+            s.on_line(frame(f"{seq},{ms},T,FLOW,1").decode().strip())
+
+    def test_same_ms_same_time_and_stale_offset_resynchronised(self):
+        s = Session("t", "tcp", "t")
+        s.attach(Conn())
+        seq = 0
+        for k in range(40):                         # 10 cycles/s, 3 lines each, arriving 2-8 ms late
+            for j in range(3):
+                self.feed(s, seq, k * 100, 1_000_000 + k * 100 + 2 + 3 * j)
+                seq += 1
+        times = [t for t, _ in s.samples["FLOW"]]
+        self.assertEqual(len(set(times)), 40, "the lines of one cycle share one time")
+        # The PC clock jumps 30 s ahead: values look late; after 5 s of that, re-anchored.
+        for k in range(40, 120):
+            self.feed(s, seq, k * 100, 1_030_000 + k * 100 + 2)
+            seq += 1
+        self.assertLess(abs(1_030_000 + 119 * 100 + 2 - s.samples["FLOW"][-1][0]), 50)
+        self.assertTrue(any("re-synchronised" in i["text"] for i in s.outbox))

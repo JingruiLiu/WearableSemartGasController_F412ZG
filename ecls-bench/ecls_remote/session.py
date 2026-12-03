@@ -11,6 +11,8 @@ Sample times: a framed record carries the STM32's own clock (ms since boot), whi
 steadier than the moment its line happened to arrive (Wi-Fi delivers in bursts). We map it
 onto PC time with an offset = the smallest (arrival - ms) seen, i.e. the least-delayed
 record, so plots stay smooth. Unframed text has no device clock: it uses arrival time.
+A device sends one control cycle's values as several T lines with the same ms (docs/PROTOCOL.md):
+those all get exactly the same PC time, so a cycle stays one moment (one row in samples_wide.csv).
 """
 
 import time
@@ -27,6 +29,8 @@ HISTORY = 500           # terminal lines kept for a browser tab that opens later
 SAMPLE_HISTORY_MS = 10 * 60 * 1000   # samples kept per channel, for plots in a newly opened tab
 SAMPLE_HISTORY_MAX = 100_000         # ...but never more than this many (500 Hz = 200 s)
 CLOCK_DRIFT = 0.001     # how fast the clock offset may creep up (crystals drift ~50 ppm)
+STALE_LAG_MS = 3000     # every record arriving this much later than its device time...
+STALE_FOR_MS = 5000     # ...for this long: the offset is stale (PC clock stepped back?): re-anchor
 DESC_TIMEOUT_S = 3.0    # all D records should have arrived this long after DESC was ACKed
 DESC_TRIES = 3          # quick tries; after that, one more every DESC_RETRY_S (bad Wi-Fi days)
 DESC_RETRY_S = 10.0
@@ -68,6 +72,8 @@ class Session:
         self.samples = {}               # id -> deque of (t_ms, value), last SAMPLE_HISTORY_MS
         self.fresh = {}                 # id -> [(t_ms, value), ...] not yet sent to the browser
         self.clock = None               # PC ms minus device ms, see the module docstring
+        self.stamp = None               # (device ms, PC ms) of the last record: same ms, same time
+        self.late_since = None          # PC ms since when every record has looked > STALE_LAG_MS late
         self.started_at = None          # PC ms of the first connect: zero of "seconds since connect"
         # Descriptor (docs/DESCRIPTOR.md). desc_state: "unknown" (not asked on this connection),
         # "asked", "receiving", "ok", "none" (device doesn't support it), "failed".
@@ -238,6 +244,7 @@ class Session:
             elif seq <= last:
                 self.stats["restarts"] += 1
                 self.clock = None       # its ms counter restarted too
+                self.stamp = None
                 self.desc_state = "unknown"   # maybe new firmware: ask again
                 self.desc_tries = 0
                 self.note("warn", f"device restarted (seq #{last} -> #{seq})")
@@ -247,12 +254,25 @@ class Session:
         now = _now_ms()
         if line is None or line.ms < 0:
             return now
+        if self.stamp and self.stamp[0] == line.ms:
+            return self.stamp[1]        # another line of the same cycle: exactly the same moment
         est = now - line.ms             # offset for this record; delays only ever make it bigger
+        if self.clock is not None and est - self.clock > STALE_LAG_MS:
+            # Late. A Wi-Fi burst is late for a moment; late for seconds on end means the offset
+            # itself is wrong (e.g. the PC's clock was set back): start again from this record.
+            self.late_since = self.late_since or now
+            if now - self.late_since >= STALE_FOR_MS:
+                self.note("warn", f"device clock re-synchronised (values were {round((est - self.clock) / 1000)} s behind)")
+                self.clock, self.late_since = None, None
+        else:
+            self.late_since = None
         if self.clock is None or est < self.clock:
             self.clock = est
         else:
             self.clock += (est - self.clock) * CLOCK_DRIFT
-        return round(self.clock + line.ms)
+        t = round(self.clock + line.ms)
+        self.stamp = (line.ms, t)
+        return t
 
     def _telemetry(self, line):
         t = self._sample_time(line)

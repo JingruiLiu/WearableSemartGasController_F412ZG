@@ -178,7 +178,9 @@ export class Plot {
     this.el.querySelector(".swatch").style.background = colors[0];
     this.el.querySelector(".title").textContent = group.title || group.measured.label;
     // A graph tab has several units: each axis names its own, so the title doesn't.
-    this.el.querySelector(".plot-unit").textContent = group.multiAxis ? "" : group.measured.unit || "";
+    // The header is the name only, like every widget; the unit is on the y axis and after each
+    // value in the legend.
+    this.el.querySelector(".plot-unit").remove();
     container.appendChild(this.el);
     this.body = this.el.querySelector(".plot-body");
     this.buildScrollbar();
@@ -232,22 +234,26 @@ export class Plot {
       x: { time: clock, range: () => [(this.windowStart() - this.origin()) / 1000, (view.x1 - this.origin()) / 1000] },
       y: { range: yRange("y") },
     };
-    const axes = [{ ...axis, values: xTicks(view), space: 70 }, { ...axis, size: 64 }];
+    // The y axis always says its unit (a dashboard plot has one unit; a graph tab one axis per unit).
+    const unit0 = this.units[0] || undefined;
+    const axes = [{ ...axis, values: xTicks(view), space: 70 },
+                  { ...axis, size: unit0 ? 52 : 64, label: unit0, labelSize: 14, labelFont: `11px ${css("--font")}` }];
     if (g.multiAxis && this.units.length > 1) {
       // Each unit's numbers in the colour of its first line, so it's clear which axis is whose.
       const colorOfUnit = (u) => this.colors[this.lines.findIndex((ch) => (ch.unit || "") === u)];
-      axes[1] = { ...axis, size: 64, stroke: colorOfUnit(this.units[0]), label: this.units[0] || undefined, labelSize: 14 };
+      axes[1] = { ...axis, size: 52, stroke: colorOfUnit(this.units[0]), label: this.units[0] || undefined, labelSize: 14,
+                  labelFont: `11px ${css("--font")}` };
       this.units.slice(1).forEach((u, i) => {
         scales[`y${i + 1}`] = { range: yRange(`y${i + 1}`) };
-        axes.push({ ...axis, scale: `y${i + 1}`, side: 1, size: 60, grid: { show: false }, stroke: colorOfUnit(u),
-                    label: u || undefined, labelSize: 14 });
+        axes.push({ ...axis, scale: `y${i + 1}`, side: 1, size: 52, grid: { show: false }, stroke: colorOfUnit(u),
+                    label: u || undefined, labelSize: 14, labelFont: `11px ${css("--font")}` });
       });
     }
     const opts = {
       width, height,
       // Room on the right for the vertical scrollbar; above the top tick labels for the fps
       // counter when there are axes on the right.
-      padding: g.multiAxis ? [18, 16, 0, 0] : [null, 16, null, null],
+      padding: g.multiAxis ? [18, 16, 0, 0] : [null, 30, null, null],
       series,
       scales,
       axes,
@@ -286,34 +292,38 @@ export class Plot {
       const at = this.u.posToVal(e.offsetX, "x") * 1000 + this.origin();
       view.zoomBy?.(wheelFactor(e.deltaY), at);
     }, { passive: false });
-    // Click selects; on a selected plot, a left-button drag moves it freely: sideways along the
-    // timeline (the view pauses on the past while you look; "Back to live" returns) and up or
-    // down on this plot's y scale, both in one drag. Each direction only starts once the
-    // pointer has moved a few pixels that way, so a plain sideways drag leaves the scale alone
-    // and a plain up/down drag doesn't pause the view.
+    // Click selects; on a selected plot, a left-button drag either moves along the timeline
+    // (sideways; the view pauses on the past while you look, "Back to live" returns) or moves
+    // this plot's y scale (up/down; the view stays live). The first few pixels decide which,
+    // and the drag stays that way until released.
     this.u.over.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || view.pickTime) return;          // note mode: the click picks a moment
       if (selected !== this) { select(this); return; }
       const startX = e.clientX, startY = e.clientY, dpr = devicePixelRatio;
       const width = Math.max(50, this.u.bbox.width / dpr), height = Math.max(30, this.u.bbox.height / dpr);
-      let lastX = startX, lastY = startY, panX = false, panYOn = false;
+      let lastX = startX, lastY = startY, mode = null;
       this.u.over.setPointerCapture(e.pointerId);
       const move = (ev) => {
-        if (!panX && Math.abs(ev.clientX - startX) >= 6) { panX = true; lastX = ev.clientX; }
-        if (!panYOn && Math.abs(ev.clientY - startY) >= 6) { panYOn = true; lastY = ev.clientY; }
-        if (panX || panYOn) this.u.over.classList.add("panning");
-        if (panYOn && ev.clientY !== lastY) {
+        if (!mode) {
+          const dx = Math.abs(ev.clientX - startX), dy = Math.abs(ev.clientY - startY);
+          if (Math.max(dx, dy) < 5) return;
+          mode = dy > dx ? "y" : "x";
+          this.u.over.classList.add(mode === "y" ? "panning-y" : "panning");
+          lastX = ev.clientX;
+          lastY = ev.clientY;
+          return;
+        }
+        if (mode === "y") {
           this.panY((ev.clientY - lastY) / height);         // drag down = see higher values
           lastY = ev.clientY;
-        }
-        if (panX && ev.clientX !== lastX) {
+        } else {
           const span = view.zoom ? view.zoom[1] - view.zoom[0] : view.windowMs;
           view.scrollBy?.(-(ev.clientX - lastX) * span / width);   // drag right = earlier in time
           lastX = ev.clientX;
         }
       };
       const up = () => {
-        this.u.over.classList.remove("panning");
+        this.u.over.classList.remove("panning", "panning-y");
         this.u.over.removeEventListener("pointermove", move);
         this.u.over.removeEventListener("pointerup", up);
         this.u.over.removeEventListener("pointercancel", up);
@@ -642,7 +652,7 @@ export class Plot {
     this.el.classList.toggle("plot-selected", on);
     if (this.scrollbar) { this.scrollbar.hidden = !on; this.updateScrollbar(); }
     if (this.vscroll) { this.vscroll.hidden = !on; this.updateVScroll(); }
-    if (this.u) this.u.over.title = on ? "Selected: scroll to zoom, drag to move in time and up or down (click outside or Esc to release)"
+    if (this.u) this.u.over.title = on ? "Selected: scroll to zoom; drag sideways to move in time, up or down to move the scale (click outside or Esc to release)"
       : "Click to select: then scroll to zoom and drag to move in time";
   }
 
@@ -667,6 +677,9 @@ export class Plot {
       name.textContent = it.ch.label;
       const val = document.createElement("b");
       this.legendVals.push({ el: val, ch: it.ch, si: i + 1 });
+      const unit = document.createElement("small");
+      unit.className = "pl-unit";
+      unit.textContent = it.ch.unit || "";
       const eye = document.createElement("button");
       eye.type = "button";
       eye.className = "pl-eye";
@@ -681,7 +694,7 @@ export class Plot {
       eye.addEventListener("click", (e) => { e.stopPropagation(); this.setHidden(i, !this.hidden?.has(i)); paint(); });
       eye.addEventListener("dblclick", (e) => e.stopPropagation());     // not a style change
       paint();
-      item.append(sw, name, val, eye);
+      item.append(sw, name, val, ...(it.ch.unit ? [unit] : []), eye);
       box.append(item);
     });
     this.el.querySelector(".plot-head").append(box);

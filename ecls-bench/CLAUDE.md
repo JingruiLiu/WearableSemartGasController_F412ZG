@@ -36,7 +36,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes); README.md = user guide
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes), v2.4.1 on 2026-12-03 (one timestamp per cycle, widget consistency); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (v1, filled in); v2.0 full-platform
   review: docs/REVIEW_V2.md (user fills it in, then says "read the v2 review"). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Lab firmware profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with the firmware author; sweep
@@ -147,13 +147,22 @@ commands; the long-term goal is a universal, self-describing lab data platform
   command row never covers the status bar. Plots: the title-row legend is on EVERY plot (also
   single-line; user rejected on-canvas value tags); without hover it shows the value at view.x1
   (narrow plots: swatch + value only). Per-plot y override (plot.yOver per scale, not saved): drag
-  is freeform x+y in one drag (each axis engages after 6 px of travel that way), drag/wheel on a y axis
+  is direction-locked again in 2.4.1 (user: vertical scroll must not pause; freeform x+y was rejected),
+  drag/wheel on a y axis
   (graph tab: that axis only), Shift+wheel, vertical scrollbar (right padding 16 px), Auto Y button /
   y-axis double-click resets. Workspace render() keeps the grid scroll position when re-rendering
   the same tab (double-click style change used to jump to the top). Help section 9 explains framing (seq, uptime ms, command numbers, ACK/NAK,
   2 s resends, applied-once/STALE, CRC, line types, heartbeat, terminal checkboxes, Links counters);
   its example CRCs are real (computed with protocol.crc16): keep them correct if edited. User asked that
   important details like this always go into the Help dialog.
+- 2026-12-03 v2.4.1: ecls_cycle_done() in firmware/ecls_link (copied to ecls_wearable; main.c calls it
+  after Act_Blower): one ms for all T lines of a cycle; ecls_poll stops timer telemetry once it is called.
+  Session: same device ms -> same PC time (self.stamp); stale offset re-anchored after 5 s of > 3 s lag.
+  UI rule: every widget header = swatch + name top-left (13px/600); every value with its unit; plot y axis
+  labelled with the unit; legend values with units; no ⚑ (ranges say "override up to …"). autoLayout ids
+  are unique across tabs (were repeated per tab -> wrong widgets after tab switch); normalize() renames
+  duplicates. Teammate commit e395f8b added HUMI (sim updated to match). Debug/ build outputs in git are
+  the teammates' and were NOT rebuilt for the main.c/library change: rebuild in STM32CubeIDE before flashing.
   GitHub SSH key currently locked (passphrase not in keychain): fetch works over HTTPS; pushing needs
   `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` by the user first.
 - Run ECLS-Remote: `python -m venv .venv`, `.venv/bin/pip install -r requirements.txt`, `.venv/bin/python -m ecls_remote`

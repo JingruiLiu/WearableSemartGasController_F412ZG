@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from ecls_remote.check import Checker, ProcessLink, SimLink
@@ -57,7 +58,7 @@ class FirmwareProtocol(unittest.TestCase):
         self.addCleanup(link.close)
         return link
 
-    def her_calls(self) -> list:
+    def original_calls(self) -> list:
         self.calls.seek(0)
         return [l.strip()[5:] for l in self.calls if l.startswith("CALL ")]
 
@@ -73,7 +74,7 @@ class FirmwareProtocol(unittest.TestCase):
         ok = c.run(write=True)
         self.assertTrue(ok, [r for r in c.results if r[0] != "PASS"])
         self.assertFalse([r for r in c.results if r[0] == "WARN"])
-        self.assertEqual(self.her_calls(), [], "a refused command reached the original setters")
+        self.assertEqual(self.original_calls(), [], "a refused command reached the original setters")
 
     def test_simulator_conforms_and_matches_the_firmware(self):
         c = Checker(SimLink("wearable"), listen_s=1.0, out=quiet)
@@ -84,7 +85,7 @@ class FirmwareProtocol(unittest.TestCase):
         same = lambda d: (d["items"], d["actions"], d["sections"], d["groups"])
         self.assertEqual(same(c.desc), same(f.desc), "the simulator's table differs from ecls_device.c")
 
-    def test_commands_call_her_setters_like_her_old_commands(self):
+    def test_commands_call_the_original_setters_like_the_old_commands(self):
         link = self.start()
         c = Checker(link, listen_s=0.3, out=quiet)
         c.listen(0.3)
@@ -100,7 +101,7 @@ class FirmwareProtocol(unittest.TestCase):
             self.assertIsNotNone(reply, cmd)
             self.assertEqual(reply.kind, want, f"{cmd} -> {reply.text}")
         time.sleep(0.1)
-        self.assertEqual(self.her_calls(), [
+        self.assertEqual(self.original_calls(), [
             "Set_PID_Sweep()", "Set_tEGCO2(45)",             # tEGCO2 switches the sweep to auto, like [SetEGCO2]
             "Set_Manual_Sweep(3)",                           # [SetSweep]
             "Set_PID_Sweep()",                               # [AutoSweep]
@@ -149,6 +150,35 @@ class FirmwareProtocol(unittest.TestCase):
         self.assertEqual(s.control_value(ctl["FLOWPID"]), {"Kp": default("KP"), "Ki": default("KI"), "Kd": default("KD")})
         self.assertEqual((ctl["FLOWPID"]["params"][0]["max"], ctl["FLOWPID"]["params"][0]["hard_max"]), (500, 2000))
         self.assertIn("FLOW_E", d["items"])
+
+    def test_one_timestamp_per_control_cycle(self):
+        # main.c calls ecls_cycle_done() after Act_Blower(): all of a cycle's T lines carry the
+        # same ms, together hold every channel, and each cycle is sent once.
+        c = Checker(self.start(), listen_s=1.2, out=quiet)
+        t_lines = [l for l in c.listen(1.2) if l.kind == "T"]
+        cycles = {}
+        for l in t_lines:
+            cycles.setdefault(l.ms, []).append(l)
+        self.assertGreaterEqual(len(cycles), 5)
+        channels = {"FLOW", "FLOW_SP", "PWM", "EGCO2", "CO2", "TEMP", "HUMI", "FLOW_OUT", "FLOW_E",
+                    "SWEEP_OUT", "SWEEP_E", "SWEEP_P", "SWEEP_I", "SWEEP_D"}
+        for ms, lines in list(cycles.items())[1:-1]:          # the first/last may be cut by the window
+            self.assertGreater(len(lines), 1, "a cycle should need several T lines (128-byte limit)")
+            ids = {f for l in lines for f in l.fields[0::2]}
+            self.assertTrue(channels <= ids, f"cycle at {ms} ms lacks {channels - ids}")
+            self.assertEqual(len(ids), sum(len(l.fields) // 2 for l in lines), f"a value sent twice at {ms} ms")
+
+        # ...and the PC files a whole cycle under one moment.
+        s = Session("t", "tcp", "t")
+        s.attach(type("C", (), {"write": lambda self, d: None, "close": lambda self: None})())
+        for k, l in enumerate(t_lines):                   # arriving with jittery delays, as over USB
+            with mock.patch("ecls_remote.session._now_ms", return_value=1_000_000 + l.ms + 3 + 7 * (k % 3)):
+                s.on_line(frame(f"{l.seq},{l.ms},{l.text}").decode().strip())
+        times = {}
+        for cid, hist in s.samples.items():
+            for t, _ in hist:
+                times.setdefault(t, set()).add(cid)
+        self.assertEqual(len(times), len(cycles), "one PC time per device cycle")
 
     def test_boot_text_events_and_alarms(self):
         def lines(scenario, seconds):

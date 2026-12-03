@@ -47,6 +47,16 @@ export class Gauge {
     this.autoAt = Date.now();
     this.el = document.createElement("div");
     this.el.className = "gauge";
+    const name = document.createElement("div");
+    name.className = "g-head";
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = color;
+    const label = document.createElement("span");
+    label.className = "g-title";
+    label.textContent = ch.label;
+    name.append(sw, label);
+    this.el.appendChild(name);
     const s = svg("svg", { viewBox: "0 0 200 180", role: "img", "aria-label": `${ch.label} gauge`,
                            preserveAspectRatio: "xMidYMid meet" }, this.el);
 
@@ -67,13 +77,6 @@ export class Gauge {
     this.targetText = svg("text", { x: CX, y: CY + 64, class: "g-target-text" }, s);
     this.rangeText = svg("text", { x: CX, y: CY + (target ? 77 : 64), class: "g-range" }, s);   // no target: its place
 
-    const name = document.createElement("div");
-    name.className = "g-name";
-    const sw = document.createElement("span");
-    sw.className = "swatch";
-    sw.style.background = color;
-    name.append(sw, document.createTextNode(ch.label));
-    this.el.appendChild(name);
     container.appendChild(this.el);
     this.update();
   }

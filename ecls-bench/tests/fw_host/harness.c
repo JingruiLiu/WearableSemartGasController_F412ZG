@@ -56,6 +56,7 @@ static void plant(const char *scenario, uint32_t now)
     ECLS.egco2 = target + 1.0f;
     ECLS.co2 = ECLS.egco2 / 7.6f;
     ECLS.temp = 23.0f;
+    ECLS.humi = 40.0f;
     ECLS.sweep_out = 1.5f;
     ECLS.sweep_e = 1.0f;
     ECLS.flow_out = 400.0f;
@@ -94,8 +95,9 @@ int main(int argc, char **argv)
         uint32_t now = HAL_GetTick();
         if (now - last >= 50) {                     /* the firmware's loop is ~600 ms; faster keeps tests short */
             last = now;
-            plant(scenario, now);
-            ecls_device_poll();
+            ecls_device_poll();                     /* the order of main.c's loop */
+            plant(scenario, now);                   /* Act_Blower() */
+            ecls_cycle_done();
         }
     }
 }

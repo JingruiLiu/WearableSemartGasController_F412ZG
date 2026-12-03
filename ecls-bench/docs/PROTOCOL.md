@@ -24,7 +24,11 @@ Every message is one line of text ending in `\r\n`, both directions, over USB se
 of the body as 4 hex digits (check value: "123456789" → `29B1`).
 
 - Device → PC body: `<seq>,<ms>,<TYPE>,...` where `seq` counts every line the device produces
-  (gaps = lost lines) and `ms` is its uptime in milliseconds.
+  (gaps = lost lines) and `ms` is its uptime in milliseconds: when the line was sent, except that
+  all `T` lines of one snapshot carry the same `ms`. A device with a control loop calls
+  `ecls_cycle_done()` right after each cycle: that reads the clock once and sends the cycle's
+  values (as many `T` lines as they need) all with that `ms`. The PC gives records with the same
+  `ms` exactly the same time, so one cycle is one moment (one row in `samples_wide.csv`).
 - PC → device body: `<seq>,<VERB>,...` and the device answers every command with `ACK` or `NAK`
   carrying the same `seq` (a repeated `seq` is answered again, not applied twice).
 

@@ -27,6 +27,6 @@ typedef struct {
 extern ecls_values_t ECLS;
 
 void ecls_device_init(void);   /* once, after the PIDs are initialised (main.c USER CODE 2) */
-void ecls_device_poll(void);   /* every main-loop pass: commands, values, events, alarms */
+void ecls_device_poll(void);   /* every main-loop pass: commands, events, alarms (values: ecls_cycle_done) */
 
 #endif /* ECLS_DEVICE_H */

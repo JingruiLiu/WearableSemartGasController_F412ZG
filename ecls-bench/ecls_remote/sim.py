@@ -134,6 +134,7 @@ class Wearable:
         ("EGCO2", "EGCO2", "mmHg", 0, 80, "main", ""),
         ("CO2", "Exhaust CO2", "vol%", 0, 10, "main", "tile"),
         ("TEMP", "CO2 sensor temp", "°C", 0, 60, "diag", ""),
+        ("HUMI", "CO2 sensor humidity", "%", 0, 100, "diag", ""),
         ("FLOW_OUT", "Flow PID output", "", 0, 1000, "diag", ""),
         ("FLOW_E", "Flow error", "LPM", "", "", "diag", ""),
         ("FLOW_P", "Flow P", "", "", "", "diag", ""),
@@ -160,7 +161,7 @@ class Wearable:
                                        ("Kd", 0, 10, 0.01, 0, 100)], "tuning", [0.1, 0.000002, 0.0]],
             "FLOWPID": ["Flow PID", [("Kp", 0, 500, 0.1, 0, 2000), ("Ki", 0, 1, 0.001, 0, 10),
                                      ("Kd", 0, 1, 0.001, 0, 10)], "tuning", [250.0, 0.3, 0.04]]}
-    SECTIONS = [("Sweep flow", "FLOW|FLOW_SP|MSWEEP|SWMODE|PWM"), ("CO2", "EGCO2|TEGCO2|CO2|TEMP"),
+    SECTIONS = [("Sweep flow", "FLOW|FLOW_SP|MSWEEP|SWMODE|PWM"), ("CO2", "EGCO2|TEGCO2|CO2|TEMP|HUMI"),
                 ("Flow PID", "FLOW_OUT|FLOW_E|FLOW_P|FLOW_I|FLOW_D|FLOWPID_Kp|FLOWPID_Ki|FLOWPID_Kd"),
                 ("Sweep PID", "SWEEP_OUT|SWEEP_E|SWEEP_P|SWEEP_I|SWEEP_D|SWEEPPID_Kp|SWEEPPID_Ki|SWEEPPID_Kd")]
     GROUPS = [("Sweep flow", "FLOW|FLOW_SP"), ("EGCO2", "EGCO2|TEGCO2"),
@@ -198,7 +199,8 @@ class Wearable:
         return describe(items, name=self.NAME, fw=self.FW, uid=self.UID, proto=2)
 
     def step(self, dt: float, t: float) -> list:
-        """One pass of the device's main loop. Returns the record bodies it sends."""
+        """One pass of the device's main loop. Returns the record bodies it sends; the caller
+        stamps them all with the same ms, like ecls_cycle_done() in the firmware."""
         out = []
         if not self.booted:
             self.booted = True
@@ -230,6 +232,7 @@ class Wearable:
         v["EGCO2"] += (160 / (v["FLOW"] + 3) - v["EGCO2"]) * min(1.0, dt / 3)
         v["CO2"] = v["EGCO2"] / 7.6
         v["TEMP"] = 23 + 0.3 * math.sin(t / 30)
+        v["HUMI"] = 45 + 2 * math.sin(t / 47)
         v["FLOWPID_Kp"], v["FLOWPID_Ki"], v["FLOWPID_Kd"] = self.ACTS["FLOWPID"][3]
         v["SWEEPPID_Kp"], v["SWEEPPID_Ki"], v["SWEEPPID_Kd"] = self.ACTS["SWEEPPID"][3]
         # NO_FLOW: blower at >= 99 % but < 0.2 LPM for 10 s (as ecls_device.c)
@@ -241,7 +244,7 @@ class Wearable:
             self.alarm_active = False
             out.append("E,clear,NO_FLOW")
         g = lambda k: f"{k},{v[k]:.6g}"
-        out.append("T," + ",".join(g(k) for k in ("FLOW", "FLOW_SP", "PWM", "EGCO2", "CO2", "TEMP")))
+        out.append("T," + ",".join(g(k) for k in ("FLOW", "FLOW_SP", "PWM", "EGCO2", "CO2", "TEMP", "HUMI")))
         out.append(f"T,TEGCO2,{sp['TEGCO2'][6]:g},MSWEEP,{sp['MSWEEP'][6]:g},SWMODE,{self.MODES['SWMODE'][2]}")
         out.append("T," + ",".join(g(k) for k in ("FLOW_OUT", "FLOW_E", "FLOW_P", "FLOW_I", "FLOW_D")))
         out.append("T," + ",".join(g(k) for k in ("FLOWPID_Kp", "FLOWPID_Ki", "FLOWPID_Kd")))

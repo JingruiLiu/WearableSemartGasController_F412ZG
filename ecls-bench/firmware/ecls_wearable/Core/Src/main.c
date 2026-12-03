@@ -143,11 +143,12 @@ int main(void)
   {
 //	  printf("===============================================================\r\n");
 
-	  ecls_device_poll();      // ECLS-Remote: answer commands, send values, events, alarms
+	  ecls_device_poll();      // ECLS-Remote: answer commands, events, alarms
 
 	  LED1_Toggle();
 
 	  Act_Blower(BLOWER_M1);
+	  ecls_cycle_done();       // ECLS-Remote: send this cycle's values, all with one timestamp
 
 //	  Get_Pressure();
 	  HAL_Delay(500);

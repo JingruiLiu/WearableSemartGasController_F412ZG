@@ -42,10 +42,11 @@ Changes to the original files:
 | `main.c` | `__io_putchar` sends to `ecls_putchar()` instead of one byte at a time | every printf line goes out as one framed `L` line on USART3 (decision D1: always framed) |
 | `main.c` | `Uart_RxAgain(&huart3)` instead of arming USART1 | commands now arrive on USART3 (the ST-LINK USB cable) |
 | `main.c` | `ecls_device_init()` after `Blowers_Setup()`, `ecls_device_poll()` instead of `Uart_ProcessCommand()` in the loop | once per loop pass: commands answered within one pass (~0.6 s; the PC waits 2 s and resends) |
+| `main.c` | `ecls_cycle_done()` right after `Act_Blower(BLOWER_M1)` (2026-12-03) | sends that cycle's values with ONE timestamp (one clock read) on all of its 3–4 `T` lines, so a cycle is one moment on the PC and one row in `samples_wide.csv`; the values are sent the moment they are computed instead of ~0.5 s later, and the loop takes no longer (the same lines were sent by `ecls_device_poll()` before) |
 | `usart.c/.h` | the firmware's `[SetSweep]/[SetEGCO2]/[PID]/[AutoSweep]` parser, `Plot_Send` (Synex JustFloat), `FireWater_Send3` removed; the RX callback hands USART3 bytes to `ecls_rx_bytes()` | option C: everything goes through the protocol |
 | `erictool_protocol_sender.c/.h` | deleted | never called |
 | `control.c` | `Plot_Send(...)` removed; lines marked `/* ECLS-Remote: report */` copy the original values into `ECLS` | the values ECLS-Remote shows; they don't change what the original code does |
-| `co2.c` | two `ECLS-Remote: report` lines (CO2 vol%, sensor temperature) | as above |
+| `co2.c` | three `ECLS-Remote: report` lines (CO2 vol%, sensor humidity, sensor temperature) | as above (humidity added by the lab, 2026-12-03) |
 
 `MX_USART1_UART_Init()` still runs (it is CubeMX code); nothing uses USART1 any more.
 

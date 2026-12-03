@@ -120,7 +120,7 @@
         <button type="button" class="btn ghost" id="zoom-in" title="Zoom in (or drag across a plot)" aria-label="Zoom in">+</button>
       </div>
       <button type="button" class="btn ghost" id="pause">Pause</button>
-      <span class="hint" id="toolbar-hint">Click a plot, then scroll to zoom and drag to move in time and up/down · double-click a widget to change its style</span>
+      <span class="hint" id="toolbar-hint">Click a plot, then scroll to zoom; drag sideways to move in time, up/down to move the scale · double-click a widget to change its style</span>
       <button type="button" class="btn note-btn" id="note-btn" hidden
               title="Add a note to the recording: then click the moment on any plot">+ Note</button>
       <div class="layout-tools">
@@ -324,7 +324,7 @@
           wasn't changed; the control always shows what the device reports.</li>
         <li>Every change and its result is listed in the <b>Commands</b> tab and saved in
           <code>logs/commands-&lt;date&gt;.csv</code>. Changes appear as markers on the plots.</li>
-        <li><b>Past the normal limits</b> (a range marked ⚑): type the value and Set; ECLS-Remote
+        <li><b>Past the normal limits</b> (the range next to Set then says <i>override up to …</i>): type the value and Set; ECLS-Remote
           asks <b>Override</b>. Confirmed, it is sent as an override (logged and recorded). The device
           still refuses anything past its hard limits.</li>
         <li><b>Alarms</b> (red bar at the top): press <b>Acknowledge</b>. It leaves the bar; while the
@@ -341,12 +341,15 @@
           plot does the same: drag it along the timeline, or click the track to jump. A plot that
           isn't selected leaves the wheel alone, so the page scrolls as usual. Click anywhere else, or
           press Esc, to release it.</li>
-        <li><b>Up and down:</b> dragging a selected plot moves it freely: sideways in time and up or down
-          on its scale, both in one drag (each starts after a few pixels that way, so a sideways drag
-          doesn't nudge the scale). Drag its <b>y axis</b> numbers up to
+        <li><b>Up and down:</b> drag a selected plot <b>up or down</b> to move its scale; the view stays
+          live (only a <b>sideways</b> drag moves in time and pauses). The first few pixels of a drag
+          decide which of the two it is. Drag its <b>y axis</b> numbers up to
           stretch the scale or down to shrink it (or scroll over them, or Shift + scroll over the plot),
           or use the <b>scrollbar on the right</b>. Only that plot changes. <b>Auto Y</b> (top left of
           the plot), or a double-click on the y axis, goes back to the automatic (or Manual) range.</li>
+        <li><b>Units:</b> every value on screen carries its unit (tiles, gauges, controls and their
+          allowed ranges, the Channels list), and every plot shows its unit on the y axis and after each
+          value in its title row.</li>
         <li>The <b>title row</b> of every plot shows each line's name and value: where the pointer is
           when you hover, otherwise the latest value when live, or the value at the right edge of the
           view when scrolled back. Narrow plots show only the colours and values.</li>
@@ -486,6 +489,15 @@
           describe itself again in case the firmware changed).</li>
         <li><b>Uptime (ms):</b> the device's own clock. ECLS-Remote times each value from it, not from
           when it happened to arrive, so Wi-Fi or USB delays don't make the plots jitter.</li>
+        <li><b>One timestamp per control cycle:</b> one cycle's values don't fit on one line (128
+          characters at most), so they go out as 3 or 4 <code>T</code> lines. The ECLS wearable firmware
+          reads its clock <b>once</b>, right after each control cycle (<code>Act_Blower</code>), and puts
+          that same time on all of the cycle's lines. ECLS-Remote gives them exactly the same time too,
+          so in a recording one cycle is one moment: one row in <code>samples_wide.csv</code>, with
+          every value filled in. Other lines (printf text, events, answers) carry the time they were sent.</li>
+        <li>If every value suddenly looks seconds late for several seconds on end (for example after the
+          PC's clock was changed), ECLS-Remote re-synchronises to the device's clock and says so in the
+          Terminal.</li>
         <li><b>Command number, PC to device:</b> each command gets a new number (it starts from the
           clock time, which is why it is large). The device answers every command with <code>ACK</code>
           (done) or <code>NAK</code> (refused, with the reason) carrying that number, so each answer is

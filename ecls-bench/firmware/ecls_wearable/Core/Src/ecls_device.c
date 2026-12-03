@@ -168,7 +168,7 @@ static const ecls_device_t device = {
     .modes = modes,       .n_modes = ECLS_COUNT(modes),
     .acts = actions,      .n_acts = ECLS_COUNT(actions),
     .groups = groups,     .n_groups = ECLS_COUNT(groups),
-    .telem_ms = 200,      /* the firmware's loop runs every ~0.6 s, so every pass sends its values */
+    .telem_ms = 200,      /* only until main.c's first ecls_cycle_done(): from then on, once per cycle */
 };
 
 /* ---- events and alarms -------------------------------------------------------------------- */

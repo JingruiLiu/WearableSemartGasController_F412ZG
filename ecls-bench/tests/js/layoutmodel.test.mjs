@@ -93,6 +93,15 @@ eq(M.niceRange([]), [0, 100], "no values: 0-100");
 
 // Checking layouts: format 1 (old) is not used; junk widgets are dropped; graph tabs kept.
 eq(M.normalize({ v: 2, workspaces: [{ id: "a", name: "A", items: {} }] }), null, "old format ignored");
+// Widget ids repeated on two tabs (older automatic layouts): renamed, so they are unique.
+const dup = M.normalize({ v: 3, workspaces: [
+  { id: "m", name: "M", kind: "dash", items: { c1: { show: "control", control: "A" }, t2: { show: "tile", lines: ["x"] } } },
+  { id: "c", name: "C", kind: "dash", items: { c1: { show: "control", control: "B" }, t3: { show: "tile", lines: ["y"] } } }] });
+const allIds = dup.workspaces.flatMap((w) => Object.keys(w.items));
+eq(new Set(allIds).size, allIds.length, "widget ids unique across tabs");
+eq(dup.workspaces[0].items.c1.control, "A", "the first keeps its id");
+eq(Object.values(dup.workspaces[1].items).map((e) => e.control || e.lines[0]), ["B", "y"], "the repeated one renamed, not lost");
+
 // Layouts saved by the old Line/Target settings bug: duplicate lines, the target also a line.
 const fixed = M.normalize({ v: 3, workspaces: [{ id: "m", name: "M", kind: "dash", items: {
   p1: { show: "plot", lines: ["egco2", "tegco2", "tegco2"], target: "tegco2", x: 0, y: 0, w: 6, h: 4 },

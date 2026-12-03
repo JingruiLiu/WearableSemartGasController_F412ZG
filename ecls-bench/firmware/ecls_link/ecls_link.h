@@ -9,7 +9,9 @@
  *     ends in ",OVERRIDE" (the operator confirmed it on the PC) AND it is inside the hard
  *     limits; nothing ever passes the hard limits
  *   - sends the descriptor (what the device is) built from YOUR tables in ecls_device.c
- *   - sends live values (T lines) every telem_ms, split so no line is longer than 128 bytes
+ *   - sends live values (T lines) every telem_ms, split so no line is longer than 128 bytes;
+ *     or, if you call ecls_cycle_done() after each control cycle, once per cycle with ONE
+ *     timestamp for all of that cycle's lines (the PC then files them under one moment)
  *   - events (E lines) and alarms that repeat every 10 s until you clear them
  *   - turns printf text into framed L lines, so debug output never confuses the PC
  *
@@ -109,7 +111,8 @@ typedef struct {
     const ecls_sw_t   *sw;        int n_sw;
     const ecls_act_t  *acts;      int n_acts;
     const ecls_list_t *groups;    int n_groups;
-    uint32_t           telem_ms;  /* measured values every telem_ms; settables at least 1/s */
+    uint32_t           telem_ms;  /* measured values every telem_ms; settables at least 1/s
+                                     (not used once ecls_cycle_done() is called) */
 } ecls_device_t;
 
 #define ECLS_COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
@@ -124,6 +127,11 @@ void ecls_init(const ecls_device_t *dev);
 void ecls_rx_bytes(const uint8_t *buf, size_t n);  /* safe to call from the UART interrupt */
 void ecls_poll(void);                              /* main loop (and HAL_Delay): commands, T, alarms */
 void ecls_send_telemetry(void);                    /* send all values now */
+/* Call once right after each control cycle (all values computed): sends all of them now, every
+ * T line stamped with this one moment. From the first call on, ecls_poll() stops sending values
+ * on its telem_ms timer, so each cycle goes out exactly once. Settables are included at least
+ * once a second. */
+void ecls_cycle_done(void);
 
 /* Events: level "info", "warn" or "err"; code = short id like "SENSOR_CO2"; text for people. */
 void ecls_event(const char *level, const char *code, const char *fmt, ...);

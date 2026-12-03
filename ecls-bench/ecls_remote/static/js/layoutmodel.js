@@ -80,6 +80,18 @@ export function topics(catalog) {
 export function normalize(l) {
   if (!l || l.v !== VERSION || !Array.isArray(l.workspaces)) return null;
   const workspaces = [];
+  // Widget ids must be unique across ALL tabs (widgets are kept by id). Older automatic layouts
+  // numbered each tab from 1: a repeated id gets a new one.
+  const seen = new Set(l.workspaces.flatMap((w) => (w && w.items && typeof w.items === "object" ? Object.keys(w.items) : [])));
+  const used = new Set();
+  const unique = (iid) => {
+    if (!used.has(iid)) { used.add(iid); return iid; }
+    const prefix = iid.replace(/\d+$/, "") || "w";
+    let k = 1;
+    while (seen.has(`${prefix}${k}`) || used.has(`${prefix}${k}`)) k++;
+    used.add(`${prefix}${k}`);
+    return `${prefix}${k}`;
+  };
   for (const w of l.workspaces) {
     if (!w || typeof w.id !== "string") continue;
     if (w.kind === "graph") {
@@ -102,7 +114,7 @@ export function normalize(l) {
             delete item.target;
           }
         }
-        items[iid] = item;
+        items[unique(iid)] = item;
       }
       workspaces.push({ id: w.id, name: String(w.name || "Workspace"), kind: "dash", items });
     }
@@ -259,10 +271,10 @@ function packRows(entries, perRow, h, y, items, id, prefix) {
 export function autoLayout(groups, controls, catalog, rows) {
   const refOf = (ch) => catalog.refOf(ch.sid, ch.id);
   const workspaces = [];
+  let n = 0;                                   // one count for all tabs: a widget id is unique everywhere
+  const id = (p) => `${p}${++n}`;
   for (const home of ["main", "diag"]) {
     const items = {};
-    let n = 0;
-    const id = (p) => `${p}${++n}`;
     const ctls = controls.filter((c) => (c.role === "tuning" ? "diag" : "main") === home && catalog.refOf(c.sid, c.id));
     const plots = [], tiles = [], gauges = [];
     for (const g of home === "main" ? groups.main : groups.diag) {

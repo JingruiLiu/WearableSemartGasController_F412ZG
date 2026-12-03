@@ -1,4 +1,4 @@
-# ECLS-Remote v2.4.0
+# ECLS-Remote v2.4.1
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, alarms, a terminal, recording and replay, in a web browser. It runs on the lab PC.
@@ -138,8 +138,8 @@ Its commands can be typed with **raw** ticked: `[SetEGCO2]40`, `[SetSweep]4`, `[
   **drag** it, or the **scrollbar** under it, to move through time (that pauses on the past). Zooming
   changes the Window size; **Back to live** returns to the Window you had before scrolling back. Unselected
   plots leave the wheel alone, so the page scrolls normally. Click elsewhere or Esc to release.
-  Dragging a selected plot is freeform: sideways in time and up/down on its scale in one drag.
-  Drag (or scroll) its y-axis numbers to stretch or shrink the scale, or use the scrollbar on its
+  Dragging a selected plot up or down moves its scale and stays live; only a sideways drag moves
+  in time (the first pixels decide which). Drag (or scroll) its y-axis numbers to stretch or shrink the scale, or use the scrollbar on its
   right; only that plot changes, **Auto Y** goes back. Every plot's title row shows each line's
   value (latest when live, the value at the right edge of the view when scrolled back).
 - **Drawer:** drag its top edge to make the Terminal/Links area taller or shorter (it never gets
@@ -194,6 +194,18 @@ The `wearable` simulator has exactly the table of `firmware/ecls_wearable` (a te
 
 ## Version history
 
+- **2.4.1** (2026-12-03): one timestamp per control cycle, one look for every widget.
+  - Firmware: `ecls_cycle_done()` (protocol library), called in `main.c` right after `Act_Blower()`,
+    sends the cycle's values with one clock read on all of its `T` lines; ECLS-Remote gives lines with
+    the same device time exactly the same time, so a cycle is one row in `samples_wide.csv`.
+    ECLS-Remote re-synchronises if values look seconds late for seconds on end.
+  - Dragging a plot is either sideways (time, pauses) or up/down (scale, stays live) again.
+  - Every widget has the same header (colour + name, top left; the gauge's name moved up). Units on
+    every value, on every plot's y axis and in its title row; control ranges show their unit and say
+    "override up to …" instead of ⚑; PID gains show their ranges and use the same Set button.
+  - Fixed: after switching tabs, the Main tab could show widgets from the Control tab (the automatic
+    layout repeated widget ids across tabs; saved layouts are repaired). "Wi-Fi" spelled one way.
+  - The simulator has the CO2 sensor humidity channel the firmware now sends.
 - **2.4.0** (2026-12-03): plot navigation and screen fixes.
   - Plots: click one to select it; then scroll zooms the time scale and dragging moves it freely in
     time and up/down on its own scale. A timeline scrollbar under it and a vertical scrollbar on its

@@ -38,11 +38,12 @@ uint16_t ecls_crc16(const char *s, size_t n) { return crc16_update(0xFFFFu, s, n
 static uint32_t tx_seq;           /* counts every line we produce: the PC sees gaps as losses */
 static char     tx[ECLS_LINE_MAX];
 
-/* Sends "seq,ms,<body>*CRC\r\n". A body that wouldn't fit is not sent, but its seq is still
- * used up, so the PC notices something is missing instead of silently getting less. */
-static int send_body(const char *body)
+/* Sends "seq,ms,<body>*CRC\r\n" with ms = the given time. A body that wouldn't fit is not sent,
+ * but its seq is still used up, so the PC notices something is missing instead of silently
+ * getting less. */
+static int send_body_at(const char *body, uint32_t ms)
 {
-    int n = snprintf(tx, sizeof tx, "%lu,%lu,", (unsigned long)tx_seq, (unsigned long)ecls_port_millis());
+    int n = snprintf(tx, sizeof tx, "%lu,%lu,", (unsigned long)tx_seq, (unsigned long)ms);
     size_t len = strlen(body);
     tx_seq++;
     if (n < 0 || (size_t)n + len + 8 > sizeof tx)
@@ -52,6 +53,12 @@ static int send_body(const char *body)
     n += snprintf(tx + n, sizeof tx - (size_t)n, "*%04X\r\n", ecls_crc16(tx, (size_t)n));
     ecls_port_write(tx, (size_t)n);
     return 0;
+}
+
+/* Same, stamped with the time it is sent. */
+static int send_body(const char *body)
+{
+    return send_body_at(body, ecls_port_millis());
 }
 
 static char body_buf[ECLS_LINE_MAX];
@@ -223,13 +230,14 @@ static void send_descriptor(void)
 
 /* -------------------------------------------------------------------- telemetry ------- */
 
-static char   tl[ECLS_LINE_MAX];
-static size_t tl_len;
+static char     tl[ECLS_LINE_MAX];
+static size_t   tl_len;
+static uint32_t tl_ms;                 /* every T line of one send_values() carries this time */
 
 static void t_flush(void)
 {
     if (tl_len > 1)
-        send_body(tl);
+        send_body_at(tl, tl_ms);
     strcpy(tl, "T");
     tl_len = 1;
 }
@@ -243,11 +251,14 @@ static void t_add(const char *id, const char *val)
     tl_len += (size_t)snprintf(tl + tl_len, sizeof tl - tl_len, ",%s,%s", id, val);
 }
 
-static void send_values(int settables_too)
+/* All values, as one snapshot: however many T lines it takes, they all carry the same ms
+ * (one clock read), so the PC files them under one moment. */
+static void send_values(int settables_too, uint32_t ms)
 {
     char v[24];
     int i;
     t_flush();
+    tl_ms = ms;
     for (i = 0; i < D->n_ch; i++)
         if (D->ch[i].value)
             t_add(D->ch[i].id, num(v, sizeof v, *D->ch[i].value));
@@ -265,7 +276,7 @@ static void send_values(int settables_too)
     t_flush();
 }
 
-void ecls_send_telemetry(void) { send_values(1); }
+void ecls_send_telemetry(void) { send_values(1, ecls_port_millis()); }
 
 /* ------------------------------------------------------------------- commands --------- */
 
@@ -621,6 +632,7 @@ void ecls_log(const char *fmt, ...)
 /* ------------------------------------------------------------------ init, poll -------- */
 
 static uint32_t last_fast, last_slow;
+static int      cycle_mode;            /* ecls_cycle_done() has been called: it sends the values */
 
 void ecls_init(const ecls_device_t *dev)
 {
@@ -643,12 +655,12 @@ void ecls_poll(void)
         rx_char(c);
     }
     uint32_t now = ecls_port_millis();
-    if (now - last_fast >= D->telem_ms) {
+    if (!cycle_mode && now - last_fast >= D->telem_ms) {
         int slow = now - last_slow >= SLOW_MS;
         last_fast = now;
         if (slow)
             last_slow = now;
-        send_values(slow);
+        send_values(slow, now);
     }
     for (int i = 0; i < ECLS_MAX_ALARMS; i++)
         if (alarms[i].active && now - alarms[i].last >= ECLS_ALARM_REPEAT_MS) {
@@ -656,4 +668,17 @@ void ecls_poll(void)
             ecls_frame_send("E,alarm,%s,%s", alarms[i].code, alarms[i].text);
         }
     busy = 0;
+}
+
+void ecls_cycle_done(void)
+{
+    if (!D)
+        return;
+    uint32_t now = ecls_port_millis();               /* the one clock read for this cycle */
+    int slow = now - last_slow >= SLOW_MS;
+    cycle_mode = 1;
+    last_fast = now;
+    if (slow)
+        last_slow = now;
+    send_values(slow, now);
 }

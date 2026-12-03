@@ -307,9 +307,9 @@ async function forgetLink(sid, label) {
   if (ok) link.send({ type: "forget", sid });
 }
 
-// Short tag for terminal lines: "WiFi", or the last part of the serial port name.
+// Short tag for terminal lines: "Wi-Fi", or the last part of the serial port name.
 function shortName(sid) {
-  return sid === "tcp" ? "WiFi" : sid.replace(/^serial:/, "").split(/[\\/]/).pop().replace(/^(cu|tty)\./, "");
+  return sid === "tcp" ? "Wi-Fi" : sid.replace(/^serial:/, "").split(/[\\/]/).pop().replace(/^(cu|tty)\./, "");
 }
 
 link.on("sessions", (msg) => {

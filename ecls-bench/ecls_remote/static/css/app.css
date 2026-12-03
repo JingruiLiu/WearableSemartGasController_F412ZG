@@ -272,7 +272,8 @@ dialog.help::backdrop { background: rgb(0 0 0 / 0.35); }
 .ctl-number { flex: 1; min-width: 0; font: inherit; font-variant-numeric: tabular-nums; color: var(--text);
               background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
 .ctl-range { align-self: center; font-size: 11px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ctl-param { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 12px; }
+.ctl-param { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 12px; }
+.ctl-param .ctl-range { margin-left: auto; max-width: none; }
 .ctl-param .ctl-number { max-width: 110px; }
 .ctl-action { width: 100%; }
 /* One line always reserved: a status appearing must not resize the widget (and shove the layout). */
@@ -471,7 +472,6 @@ table.cmdlog { width: 100%; border-collapse: collapse; font-size: 12px; }
 .g-hub { fill: var(--text); }
 .g-reading { fill: var(--text); font: 600 17px var(--num); font-variant-numeric: tabular-nums; text-anchor: middle; }
 .g-range { fill: var(--warn); font: 600 10px var(--font); text-anchor: middle; }
-.g-name { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; margin-top: 2px; }
 .gauge.stale .g-reading, .gauge.stale .g-needle, .gauge.stale .g-hub { fill: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .g-needle { transition: none; } }
 
@@ -874,7 +874,7 @@ body.dragging-channel .new-spot { pointer-events: none; }
 /* Vertical: a selected plot's y scale. Drag the plot up/down, drag (or wheel) the y axis to
    stretch it, or use the scrollbar on the right; "Auto Y" goes back to the automatic range. */
 .plot .u-axis.y-drag { cursor: ns-resize; }
-.plot-vscroll { position: absolute; right: 3px; width: 10px; z-index: 4; border-radius: 5px;
+.plot-vscroll { position: absolute; right: 6px; width: 10px; z-index: 4; border-radius: 5px;
   background: var(--grid); cursor: pointer; touch-action: none; }
 .plot-vscroll[hidden] { display: none; }
 .plot-vscroll .plot-scroll-thumb { left: 2px; right: 2px; min-width: 0; min-height: 20px; }
@@ -883,3 +883,19 @@ body.dragging-channel .new-spot { pointer-events: none; }
   background: var(--panel); cursor: pointer; }
 .plot-autoy:hover { background: var(--accent); color: #fff; }
 .plot-autoy[hidden] { display: none; }
+.plot.plot-selected .u-over.panning-y { cursor: ns-resize; }
+
+/* ---- one look for every widget (2.4.1): the same card padding, and the same header at the top
+   left: colour swatch (for a channel) + name, 13px semi-bold. Values always carry their unit;
+   plots say theirs on the y axis and after each legend value. */
+.tile, .ctl, .plot, .gauge { padding: 8px 10px; }
+.plot { padding-bottom: 4px; }
+.tile.compact { padding: 6px 10px; }
+.tile-head, .plot-head, .g-head, .ctl-head .ctl-label {
+  font-size: 13px; font-weight: 600; color: var(--text);
+}
+.g-head { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
+.g-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-head { align-items: center; }
+.ctl-range { white-space: normal; max-width: 50%; line-height: 1.25; text-align: right; }
+.pl-item .pl-unit { font-size: 11px; color: var(--muted); margin-left: -2px; }
