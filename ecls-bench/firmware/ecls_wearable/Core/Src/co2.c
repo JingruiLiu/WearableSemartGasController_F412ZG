@@ -176,7 +176,7 @@ float Get_CO2(STC_AddrTypeDef location, uint16_t *sensor_error)
 	  printf("%s Error: %i\r\n", SensorName, error);
 	  printf("Local offset: %i\r\n", lo);
   } else {
-	  gas_100 = 100.0f * ((float)gas_ticks - 16384.0f) / 32768.0f;
+	  gas_100 = 0.3f + 100.0f * ((float)gas_ticks - 16384.0f) / 32768.0f;   /* 0.3f is the baseline */
 	  STC_temp = (float)temperature_ticks / 200.0f;
 	  printf("%s: %f - Temperature: %f\r\n", SensorName, gas_100, STC_temp);
 	  // gas_mmHg = (gas_100) * abs_pressure * (738.0f - 47.0f) / 100.0f;
