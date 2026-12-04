@@ -128,24 +128,57 @@ class Recording:
         return stopped
 
 
+MERGE_MS = 2        # samples_wide.csv: a moment this close after the last one, with none of its
+                    # columns, is the same moment (one control cycle split by a millisecond)
+
+
+def _printf_duplicates(folder: Path) -> set:
+    """link/channel columns that were read from a device's printf text although the device also
+    sent them as telemetry (it has a descriptor): recordings made before 2.4.3 have every value
+    twice like that. Left out of samples_wide.csv; samples.csv keeps everything."""
+    try:
+        devices = json.loads((folder / "session.json").read_text(encoding="utf-8")).get("devices") or {}
+    except (OSError, ValueError):
+        return set()
+    out = set()
+    for sid, d in devices.items():
+        if not isinstance(d, dict) or not d.get("descriptor") or d.get("profile"):
+            continue
+        for cid, ch in (d.get("channels") or {}).items():
+            if isinstance(ch, dict) and ch.get("source") == "compat":
+                out.add(f"{sid}/{cid}")
+    return out
+
+
 def write_wide(folder: Path):
-    """samples.csv -> samples_wide.csv: one row per moment, one column per link/channel.
-    Cells are empty where a channel had no sample at that moment."""
+    """samples.csv -> samples_wide.csv: one row per moment (one control cycle), one column per
+    link/channel. Cells are empty where a channel had no sample at that moment."""
     rows, columns = {}, []
     seen = set()
+    skip = _printf_duplicates(folder)
     with (folder / "samples.csv").open(newline="", encoding="utf-8") as f:
         for r in csv.DictReader(f):
             col = f"{r['link']}/{r['channel']}"
+            if col in skip:
+                continue
             if col not in seen:
                 seen.add(col)
                 columns.append(col)
             row = rows.setdefault(int(r["t_ms"]), {"time": r["time"], "t_s": r["t_s"]})
             row[col] = r["value"]
+    merged, last_t = [], None
+    for t in sorted(rows):
+        row = rows[t]
+        prev = merged[-1] if merged else None
+        if prev is not None and t - last_t <= MERGE_MS and not any(c in prev for c in row if c in seen):
+            prev.update({c: v for c, v in row.items() if c in seen})
+        else:
+            merged.append(row)
+        last_t = t
     with (folder / "samples_wide.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["time", "t_s"] + columns)
-        for t in sorted(rows):
-            row = rows[t]
+        for row in merged:
             w.writerow([row["time"], row["t_s"]] + [row.get(c, "") for c in columns])
 
 
@@ -208,3 +241,18 @@ def list_recordings(root: Path) -> list:
                     "devices": [dv.get("name") or sid for sid, dv in info.get("devices", {}).items()],
                     "path": str(d.resolve())})
     return out
+
+
+if __name__ == "__main__":
+    # Rebuild samples_wide.csv of recordings made earlier (samples.csv is not changed):
+    #   python -m ecls_remote.recorder <recording folder> [more folders...]
+    import sys
+    if len(sys.argv) < 2:
+        sys.exit("usage: python -m ecls_remote.recorder <recording folder>...")
+    for arg in sys.argv[1:]:
+        folder = Path(arg)
+        if not (folder / "samples.csv").is_file():
+            print(f"{folder}: no samples.csv, skipped")
+            continue
+        write_wide(folder)
+        print(f"{folder}: samples_wide.csv rebuilt")

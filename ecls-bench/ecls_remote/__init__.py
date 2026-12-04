@@ -1,3 +1,3 @@
 """ECLS-Remote: live dashboard for self-describing lab devices (see docs/PLATFORM_PLAN.md)."""
 
-__version__ = "2.4.2"
+__version__ = "2.4.3"
