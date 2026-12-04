@@ -91,10 +91,11 @@ float PID_Update(PID_TypeDef *pid, float error, uint32_t now_ms)
  * Sweep controller (application)
  * ========================================================================== */
 
-/* Convert CO2 concentration (vol %) to partial pressure (mmHg) at standard
- * atmosphere (1 atm = 760 mmHg): pCO2 = (vol% / 100) * 760. */
-#define ATM_PRESSURE_MMHG   760.0f
-#define VOL_PCT_TO_MMHG     (ATM_PRESSURE_MMHG / 100.0f)   /* = 7.6 mmHg per vol% */
+/* Convert CO2 concentration (vol %) to partial pressure (mmHg) at Ann Arbor 
+ * real-time atmosphere (738 mmHg): pCO2 = (vol% / 100) * 738. */
+#define ATM_PRESSURE_MMHG   738.0f
+/* Wet gas correction: raw reading from sensor is Vol%(dry), converted to mmHg with 47.0 mmHg */
+#define VOL_PCT_TO_MMHG     (ATM_PRESSURE_MMHG - 47.0f) / 100.0f   /* = 7.6 mmHg per vol% */
 #define SAFETY_MIN_FLOW     0.7f   						   /* return safety value when sensor errors occur */
 
 static PID_TypeDef sweep_pid;

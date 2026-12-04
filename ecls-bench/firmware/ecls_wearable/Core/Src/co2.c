@@ -13,9 +13,9 @@
 
 //-- Expected compensation ranges (values outside are reported, not silently used) ---
 #define TEMP_MIN_C     0.0f
-#define TEMP_MAX_C     60.0f
+#define TEMP_MAX_C     65.0f
 #define HUMI_MIN_RH    0.0f
-#define HUMI_MAX_RH    100.0f
+#define HUMI_MAX_RH    80.0f
 
 
 //== Helpers ============================================================================
@@ -98,7 +98,7 @@ void EGCO2_init(STC_AddrTypeDef location)
   if (error) {
 	  printf("set gas binary error: %i\r\n", error);
   } else {
-	  printf("Set binary gas to 0x0013\r\n");
+	  printf("Set binary gas to CO₂ in air for range in 0 to 40 vol%\r\n");
   }
 
   error = stc3x_enable_weak_filter();
@@ -179,7 +179,7 @@ float Get_CO2(STC_AddrTypeDef location, uint16_t *sensor_error)
 	  gas_100 = 100.0f * ((float)gas_ticks - 16384.0f) / 32768.0f;
 	  STC_temp = (float)temperature_ticks / 200.0f;
 	  printf("%s: %f - Temperature: %f\r\n", SensorName, gas_100, STC_temp);
-	  gas_mmHg = (gas_100) * abs_pressure * 760.1f / 100.0f;
+	  // gas_mmHg = (gas_100) * abs_pressure * (738.0f - 47.0f) / 100.0f;
 	  printf("EGCO2: %f mmHg\r\n", gas_mmHg);
 	  ECLS.co2 = gas_100;                      /* ECLS-Remote: report */
 	  ECLS.humi = humidity;                    /* ECLS-Remote: report */
