@@ -159,3 +159,36 @@ class DeviceClock(unittest.TestCase):
             seq += 1
         self.assertLess(abs(1_030_000 + 119 * 100 + 2 - s.samples["FLOW"][-1][0]), 50)
         self.assertTrue(any("re-synchronised" in i["text"] for i in s.outbox))
+
+
+class PrintfAndTelemetry(unittest.TestCase):
+    """A device with a descriptor: its values come from T records only. Its printf text (the
+    original code's "Flow P: 63") is Terminal text, not a second copy of every value (2.4.3)."""
+
+    def feed(self, s, seq, ms, body, now):
+        from unittest import mock
+        with mock.patch("ecls_remote.session._now_ms", return_value=now):
+            s.on_line(frame(f"{seq},{ms},{body}").decode().strip())
+
+    def test_printf_numbers_ignored_once_described_and_cycles_stay_whole(self):
+        s = Session("t", "tcp", "t")
+        s.attach(Conn())
+        self.feed(s, 0, 10, "L,Flow P: 63.0 - Flow I: 986.2", 1_000_010)      # before the descriptor
+        self.assertIn("flow_p", s.channels)                                    # (could be printf-only firmware)
+        s._apply_descriptor({"name": "X", "fw": "1", "crc": "ABCD", "warnings": [], "groups": [],
+                             "items": {"FLOW": {"kind": "CH", "label": "Flow", "unit": "LPM"},
+                                       "FLOW_P": {"kind": "CH", "label": "Flow P", "unit": ""}}})
+        self.assertNotIn("flow_p", s.channels)                                 # dropped: T sends it
+        seq = 1
+        for k in range(1, 6):
+            ms = k * 780
+            self.feed(s, seq, ms - 5, "L,Flow P: 63.0 - Flow I: 986.2", 1_000_000 + ms - 3)
+            self.feed(s, seq + 1, ms, "T,FLOW,0.7", 1_000_000 + ms + 2)
+            # something with another time between two lines of one cycle
+            self.feed(s, seq + 2, ms - 2, "L,Exhaust CO2: 0.32", 1_000_000 + ms + 4)
+            self.feed(s, seq + 3, ms, "T,FLOW_P,63", 1_000_000 + ms + 9)
+            seq += 4
+        self.assertNotIn("flow_p", s.channels)
+        self.assertNotIn("exhaust_co2", s.channels)
+        self.assertEqual([t for t, _ in s.samples["FLOW"]], [t for t, _ in s.samples["FLOW_P"]])
+        self.assertTrue(any(i["kind"] == "L" and "Flow P: 63.0" in i["text"] for i in s.history))

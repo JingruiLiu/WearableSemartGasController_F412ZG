@@ -432,10 +432,17 @@
         <li><b>Notes:</b> press <b>+ Note</b>, click the moment on any plot, type, Enter. The
           <b>Notes</b> tab lists them with their times; click one to jump there.</li>
         <li>Each recording is a folder: <code>samples.csv</code> (every value),
-          <code>samples_wide.csv</code> (one column per channel, for Excel), <code>events.csv</code>
+          <code>samples_wide.csv</code> (one column per channel and one row per control cycle,
+          for Excel), <code>events.csv</code>
           (notes, every command sent and its outcome, warnings and errors, connects),
           <code>terminal.csv</code> (every line in and out, as in the Terminal) and
           <code>session.json</code>.</li>
+        <li>Once the device has described itself, its printed text (<i>Flow P: 63 …</i>) only goes
+          to the Terminal: the same values already arrive as channels, so they are not recorded a
+          second time. Recordings made before 2.4.3 had extra lower-case columns (<i>flow_p</i>,
+          <i>egco2</i> …) and several rows per cycle in <code>samples_wide.csv</code>; rebuild one
+          with <code>.venv\Scripts\python -m ecls_remote.recorder "path\to\recording"</code>
+          (<code>samples.csv</code> is not changed).</li>
         <li><b>Recordings</b> tab > <b>Replay</b> shows a recording on the same screen, with play,
           speed and a time slider. Controls are off during replay. <b>Edit layout</b> works in
           replay too: the changes are for viewing this recording now only, never saved, and leaving

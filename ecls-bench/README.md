@@ -1,4 +1,4 @@
-# ECLS-Remote v2.4.2
+# ECLS-Remote v2.4.3
 
 A live dashboard for the ECLS bench (and other STM32 lab devices): plots, value tiles, gauges,
 controls, alarms, a terminal, recording and replay, in a web browser. It runs on the lab PC.
@@ -119,7 +119,7 @@ Its commands can be typed with **raw** ticked: `[SetEGCO2]40`, `[SetSweep]4`, `[
 - **+ Note**, click the moment on any plot, type: N1, N2… markers; the **Notes** tab lists them.
   Control changes appear as blue markers.
 - Each recording is a folder: `samples.csv` (every value), `samples_wide.csv` (one column per
-  channel, for Excel), `events.csv` (notes, commands and outcomes, events, alarms, connects),
+  channel, one row per control cycle, for Excel), `events.csv` (notes, commands and outcomes, events, alarms, connects),
   `terminal.csv` (every line in and out, raw), `session.json`.
 - **Recordings** tab > **Replay**: the same screen with play, speed and a time slider. Controls are
   off. **Edit layout** works in replay for viewing that recording only (never saved).
@@ -195,6 +195,15 @@ The `wearable` simulator has exactly the table of `firmware/ecls_wearable` (a te
 
 ## Version history
 
+- **2.4.3** (2026-12-03): clean `samples_wide.csv`.
+  - A device that sends a descriptor: its printf text goes to the Terminal only. Before, the
+    numbers in it were also read as extra lower-case channels (`flow_p`, `egco2`, …), copies of
+    the real ones, each on its own row (about 7 rows per cycle).
+  - The PC time for a device time is remembered for the last 16 device times, so a line with
+    another time arriving in the middle of a cycle no longer splits the cycle into two rows.
+  - `samples_wide.csv` leaves those printf copies out and joins a cycle split 1–2 ms apart.
+  - Rebuild an older recording: `python -m ecls_remote.recorder <recording folder>`
+    (rewrites `samples_wide.csv` only).
 - **2.4.2** (2026-12-03): startup screen, free placement, tiles that scale.
   - **Startup screen**: the ECLS wearable opens with three tabs (*WSR#1 In-Vitro LabView*, *Control*,
     *Tab 3*) until something is arranged for it on the PC; Reset layout goes back to it. Built-in

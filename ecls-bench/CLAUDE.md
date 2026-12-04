@@ -36,7 +36,7 @@ commands; the long-term goal is a universal, self-describing lab data platform
   framing, terminal, link stats, compat adapter), M3 Synex-like dashboard (tiles left, plots with
   target overlay, terminal/links in bottom drawer), M2 descriptor (docs/DESCRIPTOR.md, frozen v1;
   M2/M3 not yet user-tested), M5 controls + M6 gauges, M4 layout, M7 recording/replay.
-  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes), v2.4.1 on 2026-12-03 (one timestamp per cycle, widget consistency), v2.4.2 on 2026-12-03 (startup screens, free placement, tile text fitting); README.md = user guide
+  Released as v1.0.0 (tag ecls-remote-v1.0.0 on dev_logger, 2026-10-19), v2.0.0 on 2026-11-29 (display redesign), v2.1.0 on 2026-11-30 (v2 review changes), v2.2.0 on 2026-11-30 (polish), v2.3.0 on 2026-12-01 (protocol v2 + ported firmware), v2.4.0 on 2026-12-03 (plot navigation, settings/terminal/drawer fixes), v2.4.1 on 2026-12-03 (one timestamp per cycle, widget consistency), v2.4.2 on 2026-12-03 (startup screens, free placement, tile text fitting), v2.4.3 on 2026-12-03 (clean samples_wide); README.md = user guide
   (USB use + Wi-Fi to-do). UI review checklist: docs/UI_REVIEW.md (v1, filled in); v2.0 full-platform
   review: docs/REVIEW_V2.md (user fills it in, then says "read the v2 review"). Control "confirmed" messages clear after 3 s (user request); refusals stay.
   Lab firmware profile limits for tEGCO2 (20-60) and PID gains are PLACEHOLDERS to confirm with the firmware author; sweep
@@ -164,6 +164,12 @@ commands; the long-term goal is a universal, self-describing lab data platform
   duplicates. Teammate commit e395f8b added HUMI (sim updated to match). Debug/ build outputs in git are
   the teammates' and were NOT rebuilt for the main.c/library change: rebuild in STM32CubeIDE before flashing.
   Pushing over SSH works (key unlocked 2026-12-03).
+- 2026-12-03 v2.4.3: samples_wide fix. Session._text drops compat.parse_text values from framed L lines
+  once a descriptor exists and no profile (_text_values_wanted); _apply_descriptor purges source=="compat"
+  channels. Session.stamps dict (STAMPS_KEPT=16) replaces the single stamp: same device ms -> same PC
+  time even with other-ms records interleaved. recorder.write_wide skips printf duplicates (from
+  session.json devices: descriptor and no profile -> compat channels) and merges rows <= MERGE_MS (2)
+  apart with no overlapping columns. `python -m ecls_remote.recorder <folder>` rebuilds samples_wide.csv.
 - 2026-12-03 v2.4.2: startup screens = layouts.ScreenStore: ecls_remote/screens/*.json (built-in) +
   <data>/screens/ (saved from the page, wins). File {device, match: desc|config|profile, name, layout};
   matched by the device NAME from the layout key (desc:NAME:CRC), so it survives firmware CRC changes.

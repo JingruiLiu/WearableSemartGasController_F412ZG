@@ -31,6 +31,7 @@ SAMPLE_HISTORY_MAX = 100_000         # ...but never more than this many (500 Hz 
 CLOCK_DRIFT = 0.001     # how fast the clock offset may creep up (crystals drift ~50 ppm)
 STALE_LAG_MS = 3000     # every record arriving this much later than its device time...
 STALE_FOR_MS = 5000     # ...for this long: the offset is stale (PC clock stepped back?): re-anchor
+STAMPS_KEPT = 16         # device times remembered for 'same ms, same PC time'
 DESC_TIMEOUT_S = 3.0    # all D records should have arrived this long after DESC was ACKed
 DESC_TRIES = 3          # quick tries; after that, one more every DESC_RETRY_S (bad Wi-Fi days)
 DESC_RETRY_S = 10.0
@@ -72,7 +73,7 @@ class Session:
         self.samples = {}               # id -> deque of (t_ms, value), last SAMPLE_HISTORY_MS
         self.fresh = {}                 # id -> [(t_ms, value), ...] not yet sent to the browser
         self.clock = None               # PC ms minus device ms, see the module docstring
-        self.stamp = None               # (device ms, PC ms) of the last record: same ms, same time
+        self.stamps = {}                # device ms -> PC ms of recent records: same ms, same time
         self.late_since = None          # PC ms since when every record has looked > STALE_LAG_MS late
         self.started_at = None          # PC ms of the first connect: zero of "seconds since connect"
         # Descriptor (docs/DESCRIPTOR.md). desc_state: "unknown" (not asked on this connection),
@@ -244,7 +245,7 @@ class Session:
             elif seq <= last:
                 self.stats["restarts"] += 1
                 self.clock = None       # its ms counter restarted too
-                self.stamp = None
+                self.stamps.clear()
                 self.desc_state = "unknown"   # maybe new firmware: ask again
                 self.desc_tries = 0
                 self.note("warn", f"device restarted (seq #{last} -> #{seq})")
@@ -254,8 +255,8 @@ class Session:
         now = _now_ms()
         if line is None or line.ms < 0:
             return now
-        if self.stamp and self.stamp[0] == line.ms:
-            return self.stamp[1]        # another line of the same cycle: exactly the same moment
+        if line.ms in self.stamps:
+            return self.stamps[line.ms]  # another line of the same cycle: exactly the same moment
         est = now - line.ms             # offset for this record; delays only ever make it bigger
         if self.clock is not None and est - self.clock > STALE_LAG_MS:
             # Late. A Wi-Fi burst is late for a moment; late for seconds on end means the offset
@@ -271,7 +272,11 @@ class Session:
         else:
             self.clock += (est - self.clock) * CLOCK_DRIFT
         t = round(self.clock + line.ms)
-        self.stamp = (line.ms, t)
+        # Several recent ones, not just the last: a record with another time arriving between two
+        # lines of one cycle must not give the rest of the cycle a (1 ms) different time.
+        self.stamps[line.ms] = t
+        if len(self.stamps) > STAMPS_KEPT:
+            del self.stamps[next(iter(self.stamps))]
         return t
 
     def _telemetry(self, line):
@@ -294,8 +299,18 @@ class Session:
             self._value(cid, cid, value, "T", t)
         self._term("rx", "T", line.text, line, pretty=self._pretty_values(f))
 
+    def _text_values_wanted(self, line) -> bool:
+        """Numbers in printf text become channels only when the device has no other way to send
+        them: unframed (older) firmware, a protocol device without a descriptor, or one the
+        operator gave a setup file. A device with a descriptor sends its values as T records;
+        reading its printf text as well gave every value twice (the original code's printf
+        "Flow P: 63" next to FLOW_P), each with its own time and its own row in samples_wide.csv."""
+        return line is None or self.profile is not None or self.descriptor is None
+
     def _text(self, text: str, kind: str, line=None):
         values, level = compat.parse_text(text)
+        if not self._text_values_wanted(line):
+            values = []                 # still shown in the Terminal and recorded there, as text
         t = self._sample_time(line) if values else 0
         for cid, label, value in values:
             self._value(cid, label, value, "compat", t)
@@ -387,6 +402,11 @@ class Session:
             self._drop_config()         # the device describes itself: that beats a guess from its text
         self.descriptor = desc
         self.desc_state = "ok"
+        if self.profile is None:        # numbers read from its printf text before it described itself
+            for cid in [c for c, ch in self.channels.items() if ch.get("source") == "compat"]:
+                del self.channels[cid]
+                self.samples.pop(cid, None)
+                self.fresh.pop(cid, None)
         self.desc_deadline = None
         self.changed = True
         for iid, item in desc["items"].items():

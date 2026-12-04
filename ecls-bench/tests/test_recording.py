@@ -155,3 +155,26 @@ class RecoverUnfinished(unittest.TestCase):
         rec = list_recordings(root)[0]
         self.assertTrue(rec["done"] and rec["recovered"])
         self.assertEqual(recover_unfinished(root), [])   # done once
+
+
+class WideFile(unittest.TestCase):
+    """samples_wide.csv: one row per control cycle, no printf copies (2.4.3)."""
+
+    def test_split_cycle_merged_and_printf_copies_left_out(self):
+        from ecls_remote.recorder import write_wide
+        d = Path(tempfile.mkdtemp())
+        rows = [(1000, "FLOW", 0.7), (1000, "PWM", 1000), (1001, "SWEEP_P", -4.2),   # one cycle, split 1 ms
+                (995, "flow_p", 63), (1780, "FLOW", 0.71), (1782, "FLOW", 0.72)]     # 1782: next value: own row
+        with (d / "samples.csv").open("w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["time", "t_ms", "t_s", "link", "channel", "value"])
+            for t, c, v in rows:
+                w.writerow([f"T{t}", t, t / 1000, "serial:COM9", c, v])
+        (d / "session.json").write_text(json.dumps({"devices": {"serial:COM9": {
+            "descriptor": {"name": "X"}, "profile": None,
+            "channels": {"FLOW": {"source": "D"}, "flow_p": {"source": "compat"}}}}}))
+        write_wide(d)
+        out = list(csv.reader((d / "samples_wide.csv").open()))
+        self.assertEqual(out[0], ["time", "t_s", "serial:COM9/FLOW", "serial:COM9/PWM", "serial:COM9/SWEEP_P"])
+        self.assertEqual(out[1], ["T1000", "1.0", "0.7", "1000", "-4.2"])
+        self.assertEqual([r[0] for r in out[1:]], ["T1000", "T1780", "T1782"])
