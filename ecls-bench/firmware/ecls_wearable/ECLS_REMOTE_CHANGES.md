@@ -59,9 +59,11 @@ Changes to the original files:
 | Sweep mode | `SET,SWMODE,auto` / `manual` | `Set_PID_Sweep()`, like `[AutoSweep]` / `Set_Manual_Sweep(last manual sweep)` | – | – |
 | Sweep PID (Control tab) | `DO,SWEEPPID,Kp,Ki,Kd` | `PID_Sweep_Init(Kp, Ki, Kd)` (resets the integrator) | Kp 0–10, Ki 0–0.001, Kd 0–10 * | Kp 0–100, Ki 0–0.1, Kd 0–100 |
 | Flow PID (Control tab) | `DO,FLOWPID,Kp,Ki,Kd` | `PID_Flow_Init(Kp, Ki, Kd)`, like `[PID]` (resets the integrator, as the original did) | Kp 0–500, Ki 0–1, Kd 0–1 * | Kp 0–2000, Ki 0–10, Kd 0–10 |
+
 \* placeholders: **to confirm with the firmware author**. The flow PID start-up gains are
 `FLOW_KP/KI/KD_DEFAULT` (250, 0.3, 0.04). The flow error (`FLOW_E`, setpoint − measured flow, LPM) is
 reported with one more `ECLS-Remote: report` line in `Flow_Control()`.
+
 The firmware's settings are `static` in `control.c`, so `ecls_device.c` keeps a copy of each one it sets
 and reports that. Nothing else changes them (the firmware's `[..]` commands are gone), so they can't
 disagree.

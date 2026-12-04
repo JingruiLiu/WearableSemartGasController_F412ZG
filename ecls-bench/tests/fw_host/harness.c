@@ -48,6 +48,7 @@ void PID_Flow_Init(float Kp, float Ki, float Kd)  { fprintf(stderr, "CALL PID_Fl
 void Set_Manual_Sweep(float v) { manual = v; manual_mode = 1; fprintf(stderr, "CALL Set_Manual_Sweep(%g)\n", v); }
 void Set_PID_Sweep(void)       { manual_mode = 0; fprintf(stderr, "CALL Set_PID_Sweep()\n"); }
 void Set_tEGCO2(float v)       { target = v; fprintf(stderr, "CALL Set_tEGCO2(%g)\n", v); }
+
 /* What the firmware's main loop would compute: just plausible numbers. */
 static void plant(const char *scenario, uint32_t now)
 {

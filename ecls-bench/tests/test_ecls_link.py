@@ -38,7 +38,8 @@ class FirmwareProtocol(unittest.TestCase):
         (cls.tmp / "control.h").write_text(
             "#ifndef CONTROL_H\n#define CONTROL_H\n" + defs + "\n"
             "void PID_Sweep_Init(float Kp, float Ki, float Kd);\nvoid PID_Flow_Init(float Kp, float Ki, float Kd);\n"
-            "void Set_Manual_Sweep(float newSweep);\nvoid Set_PID_Sweep(void);\nvoid Set_tEGCO2(float newEGCO2);\n#endif\n")        cls.exe = cls.tmp / "harness"
+            "void Set_Manual_Sweep(float newSweep);\nvoid Set_PID_Sweep(void);\nvoid Set_tEGCO2(float newEGCO2);\n#endif\n")
+        cls.exe = cls.tmp / "harness"
         build = subprocess.run(
             [CC, "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-DNO_FLOW_MS=1000u", "-Wall", "-Wextra", "-Werror",
              f"-I{cls.tmp}", f"-I{ROOT / 'tests/fw_host'}", f"-I{FW / 'Core/Inc'}", "-o", str(cls.exe),
@@ -109,7 +110,8 @@ class FirmwareProtocol(unittest.TestCase):
             "Set_PID_Sweep()", "Set_tEGCO2(70)",             # the override
             "PID_Sweep_Init(20,0,0)",
             "PID_Flow_Init(200,0.2,0.01)",                   # [PID] in the original: the flow PID
-            "PID_Flow_Init(1000,0,0)",                       # override; 3000 is past the hard limit        ])
+            "PID_Flow_Init(1000,0,0)",                       # override; 3000 is past the hard limit
+        ])
 
     def test_pc_session_builds_the_screen_from_it(self):
         link = self.start()
