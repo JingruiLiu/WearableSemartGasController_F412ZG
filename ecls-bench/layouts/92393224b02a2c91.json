@@ -1,0 +1,357 @@
+{
+ "key": "desc:ECLS wearable:9A4A",
+ "layout": {
+  "v": 3,
+  "active": "main",
+  "workspaces": [
+   {
+    "id": "main",
+    "name": "Main",
+    "kind": "dash",
+    "items": {
+     "c1": {
+      "show": "control",
+      "control": "MSWEEP",
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 4
+     },
+     "c2": {
+      "show": "control",
+      "control": "SWMODE",
+      "x": 4,
+      "y": 0,
+      "w": 4,
+      "h": 4
+     },
+     "c3": {
+      "show": "control",
+      "control": "TEGCO2",
+      "x": 8,
+      "y": 0,
+      "w": 4,
+      "h": 4
+     },
+     "t4": {
+      "show": "tile",
+      "lines": [
+       "MSWEEP"
+      ],
+      "x": 0,
+      "y": 4,
+      "w": 6,
+      "h": 3
+     },
+     "t5": {
+      "show": "tile",
+      "lines": [
+       "CO2"
+      ],
+      "x": 6,
+      "y": 4,
+      "w": 6,
+      "h": 3
+     },
+     "p6": {
+      "show": "plot",
+      "lines": [
+       "FLOW",
+       "FLOW_SP"
+      ],
+      "title": "Sweep flow",
+      "x": 0,
+      "y": 7,
+      "w": 6,
+      "h": 6
+     },
+     "p7": {
+      "show": "plot",
+      "lines": [
+       "EGCO2"
+      ],
+      "target": "TEGCO2",
+      "title": "EGCO2",
+      "x": 6,
+      "y": 7,
+      "w": 6,
+      "h": 6
+     },
+     "p8": {
+      "show": "plot",
+      "lines": [
+       "egco2"
+      ],
+      "target": "target_egco2",
+      "x": 0,
+      "y": 13,
+      "w": 6,
+      "h": 6
+     },
+     "p9": {
+      "show": "plot",
+      "lines": [
+       "exhaust_co2"
+      ],
+      "x": 6,
+      "y": 13,
+      "w": 6,
+      "h": 6
+     },
+     "p10": {
+      "show": "plot",
+      "lines": [
+       "temperature"
+      ],
+      "x": 0,
+      "y": 19,
+      "w": 12,
+      "h": 6
+     },
+     "g11": {
+      "show": "tile",
+      "lines": [
+       "PWM"
+      ],
+      "x": 0,
+      "y": 25,
+      "w": 12,
+      "h": 6
+     }
+    }
+   },
+   {
+    "id": "diag",
+    "name": "Control",
+    "kind": "dash",
+    "items": {
+     "c1": {
+      "show": "control",
+      "control": "SWEEPPID",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 6
+     },
+     "t2": {
+      "show": "tile",
+      "lines": [
+       "TEMP"
+      ],
+      "x": 0,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t3": {
+      "show": "tile",
+      "lines": [
+       "FLOW_OUT"
+      ],
+      "x": 3,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t4": {
+      "show": "tile",
+      "lines": [
+       "FLOW_KP"
+      ],
+      "x": 6,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t5": {
+      "show": "tile",
+      "lines": [
+       "FLOW_KI"
+      ],
+      "x": 9,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t6": {
+      "show": "tile",
+      "lines": [
+       "FLOW_KD"
+      ],
+      "x": 0,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t7": {
+      "show": "tile",
+      "lines": [
+       "SWEEP_OUT"
+      ],
+      "x": 3,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t8": {
+      "show": "tile",
+      "lines": [
+       "SWEEP_E"
+      ],
+      "x": 6,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t9": {
+      "show": "tile",
+      "lines": [
+       "SWEEPPID_Kp"
+      ],
+      "x": 9,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t10": {
+      "show": "tile",
+      "lines": [
+       "SWEEPPID_Ki"
+      ],
+      "x": 0,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t11": {
+      "show": "tile",
+      "lines": [
+       "SWEEPPID_Kd"
+      ],
+      "x": 3,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t12": {
+      "show": "tile",
+      "lines": [
+       "sweep_p"
+      ],
+      "x": 6,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t13": {
+      "show": "tile",
+      "lines": [
+       "sweep_i"
+      ],
+      "x": 9,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t14": {
+      "show": "tile",
+      "lines": [
+       "sweep_d"
+      ],
+      "x": 0,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t15": {
+      "show": "tile",
+      "lines": [
+       "sweep_e"
+      ],
+      "x": 3,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t16": {
+      "show": "tile",
+      "lines": [
+       "pidsweep"
+      ],
+      "x": 6,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t17": {
+      "show": "tile",
+      "lines": [
+       "flow_p"
+      ],
+      "target": "flow_setpoint",
+      "x": 9,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t18": {
+      "show": "tile",
+      "lines": [
+       "flow_i"
+      ],
+      "x": 0,
+      "y": 18,
+      "w": 4,
+      "h": 3
+     },
+     "t19": {
+      "show": "tile",
+      "lines": [
+       "flow_d"
+      ],
+      "x": 4,
+      "y": 18,
+      "w": 4,
+      "h": 3
+     },
+     "t20": {
+      "show": "tile",
+      "lines": [
+       "pidflow"
+      ],
+      "x": 8,
+      "y": 18,
+      "w": 4,
+      "h": 3
+     },
+     "p21": {
+      "show": "plot",
+      "lines": [
+       "FLOW_P",
+       "FLOW_I",
+       "FLOW_D"
+      ],
+      "title": "Flow PID terms",
+      "x": 0,
+      "y": 21,
+      "w": 6,
+      "h": 6
+     },
+     "p22": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_P",
+       "SWEEP_I",
+       "SWEEP_D"
+      ],
+      "title": "Sweep PID terms",
+      "x": 6,
+      "y": 21,
+      "w": 6,
+      "h": 6
+     }
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,1345 @@
+{
+ "name": "20261203-154201 123 testing",
+ "started": "2026-12-03T15:42:01.435",
+ "started_ms": 1796330521435,
+ "stopped": "2026-12-03T15:42:35.797",
+ "stopped_ms": 1796330555797,
+ "samples": 1707,
+ "devices": {
+  "serial:COM9": {
+   "name": "ECLS wearable 2.0.0",
+   "link": "USB COM9",
+   "transport": "serial",
+   "descriptor": {
+    "name": "ECLS wearable",
+    "fw": "2.0.0",
+    "proto": 2,
+    "uid": "3634373434335101001D801B",
+    "info": [
+     [
+      "Firmware base",
+      "WSGC master 1f45f13, no SD logging"
+     ]
+    ],
+    "items": {
+     "FLOW": {
+      "kind": "CH",
+      "label": "Sweep flow",
+      "unit": "LPM",
+      "min": 0.0,
+      "max": 20.0,
+      "role": "main",
+      "hint": "",
+      "topic": "Sweep flow"
+     },
+     "FLOW_SP": {
+      "kind": "CH",
+      "label": "Sweep setpoint",
+      "unit": "LPM",
+      "min": 0.0,
+      "max": 20.0,
+      "role": "main",
+      "hint": "",
+      "topic": "Sweep flow"
+     },
+     "MSWEEP": {
+      "kind": "SP",
+      "label": "Manual sweep",
+      "unit": "LPM",
+      "min": 0.7,
+      "max": 20.0,
+      "step": 0.1,
+      "role": "main",
+      "hint": "",
+      "topic": "Sweep flow"
+     },
+     "SWMODE": {
+      "kind": "MODE",
+      "label": "Sweep mode",
+      "options": [
+       "auto",
+       "manual"
+      ],
+      "topic": "Sweep flow"
+     },
+     "PWM": {
+      "kind": "CH",
+      "label": "Blower PWM",
+      "unit": "",
+      "min": 0.0,
+      "max": 1000.0,
+      "role": "main",
+      "hint": "gauge",
+      "topic": "Sweep flow"
+     },
+     "EGCO2": {
+      "kind": "CH",
+      "label": "EGCO2",
+      "unit": "mmHg",
+      "min": 0.0,
+      "max": 80.0,
+      "role": "main",
+      "hint": "",
+      "topic": "CO2"
+     },
+     "TEGCO2": {
+      "kind": "SP",
+      "label": "tEGCO2",
+      "unit": "mmHg",
+      "min": 20.0,
+      "max": 60.0,
+      "step": 0.1,
+      "role": "main",
+      "hint": "",
+      "hard_min": 0.0,
+      "hard_max": 100.0,
+      "topic": "CO2"
+     },
+     "CO2": {
+      "kind": "CH",
+      "label": "Exhaust CO2",
+      "unit": "vol%",
+      "min": 0.0,
+      "max": 10.0,
+      "role": "main",
+      "hint": "tile",
+      "topic": "CO2"
+     },
+     "TEMP": {
+      "kind": "CH",
+      "label": "CO2 sensor temp",
+      "unit": "\u00b0C",
+      "min": 0.0,
+      "max": 60.0,
+      "role": "diag",
+      "hint": "",
+      "topic": "CO2"
+     },
+     "HUMI": {
+      "kind": "CH",
+      "label": "CO2 sensor humidity",
+      "unit": "%",
+      "min": 0.0,
+      "max": 100.0,
+      "role": "diag",
+      "hint": "",
+      "topic": "CO2"
+     },
+     "FLOW_OUT": {
+      "kind": "CH",
+      "label": "Flow PID output",
+      "unit": "",
+      "min": 0.0,
+      "max": 1000.0,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOW_E": {
+      "kind": "CH",
+      "label": "Flow error",
+      "unit": "LPM",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOW_P": {
+      "kind": "CH",
+      "label": "Flow P",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOW_I": {
+      "kind": "CH",
+      "label": "Flow I",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOW_D": {
+      "kind": "CH",
+      "label": "Flow D",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOWPID_Kp": {
+      "kind": "CH",
+      "label": "Flow Kp",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOWPID_Ki": {
+      "kind": "CH",
+      "label": "Flow Ki",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "FLOWPID_Kd": {
+      "kind": "CH",
+      "label": "Flow Kd",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Flow PID"
+     },
+     "SWEEP_OUT": {
+      "kind": "CH",
+      "label": "Sweep PID output",
+      "unit": "LPM",
+      "min": 0.7,
+      "max": 20.0,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEP_E": {
+      "kind": "CH",
+      "label": "Sweep error",
+      "unit": "mmHg",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEP_P": {
+      "kind": "CH",
+      "label": "Sweep P",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEP_I": {
+      "kind": "CH",
+      "label": "Sweep I",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEP_D": {
+      "kind": "CH",
+      "label": "Sweep D",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEPPID_Kp": {
+      "kind": "CH",
+      "label": "Sweep Kp",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEPPID_Ki": {
+      "kind": "CH",
+      "label": "Sweep Ki",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     },
+     "SWEEPPID_Kd": {
+      "kind": "CH",
+      "label": "Sweep Kd",
+      "unit": "",
+      "min": null,
+      "max": null,
+      "role": "diag",
+      "hint": "",
+      "topic": "Sweep PID"
+     }
+    },
+    "groups": [
+     {
+      "name": "Sweep flow",
+      "ids": [
+       "FLOW",
+       "FLOW_SP"
+      ]
+     },
+     {
+      "name": "EGCO2",
+      "ids": [
+       "EGCO2",
+       "TEGCO2"
+      ]
+     },
+     {
+      "name": "Flow PID terms",
+      "ids": [
+       "FLOW_P",
+       "FLOW_I",
+       "FLOW_D"
+      ]
+     },
+     {
+      "name": "Sweep PID terms",
+      "ids": [
+       "SWEEP_P",
+       "SWEEP_I",
+       "SWEEP_D"
+      ]
+     }
+    ],
+    "sections": [
+     {
+      "name": "Sweep flow",
+      "ids": [
+       "FLOW",
+       "FLOW_SP",
+       "MSWEEP",
+       "SWMODE",
+       "PWM"
+      ]
+     },
+     {
+      "name": "CO2",
+      "ids": [
+       "EGCO2",
+       "TEGCO2",
+       "CO2",
+       "TEMP",
+       "HUMI"
+      ]
+     },
+     {
+      "name": "Flow PID",
+      "ids": [
+       "FLOW_OUT",
+       "FLOW_E",
+       "FLOW_P",
+       "FLOW_I",
+       "FLOW_D",
+       "FLOWPID_Kp",
+       "FLOWPID_Ki",
+       "FLOWPID_Kd"
+      ]
+     },
+     {
+      "name": "Sweep PID",
+      "ids": [
+       "SWEEP_OUT",
+       "SWEEP_E",
+       "SWEEP_P",
+       "SWEEP_I",
+       "SWEEP_D",
+       "SWEEPPID_Kp",
+       "SWEEPPID_Ki",
+       "SWEEPPID_Kd"
+      ]
+     }
+    ],
+    "actions": {
+     "SWEEPPID": {
+      "kind": "ACTION",
+      "label": "Sweep PID",
+      "params": [
+       {
+        "id": "Kp",
+        "label": "Kp",
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.01,
+        "hard_min": 0.0,
+        "hard_max": 100.0
+       },
+       {
+        "id": "Ki",
+        "label": "Ki",
+        "min": 0.0,
+        "max": 0.001,
+        "step": 1e-06,
+        "hard_min": 0.0,
+        "hard_max": 0.1
+       },
+       {
+        "id": "Kd",
+        "label": "Kd",
+        "min": 0.0,
+        "max": 10.0,
+        "step": 0.01,
+        "hard_min": 0.0,
+        "hard_max": 100.0
+       }
+      ],
+      "role": "tuning"
+     },
+     "FLOWPID": {
+      "kind": "ACTION",
+      "label": "Flow PID",
+      "params": [
+       {
+        "id": "Kp",
+        "label": "Kp",
+        "min": 0.0,
+        "max": 500.0,
+        "step": 0.1,
+        "hard_min": 0.0,
+        "hard_max": 2000.0
+       },
+       {
+        "id": "Ki",
+        "label": "Ki",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.001,
+        "hard_min": 0.0,
+        "hard_max": 10.0
+       },
+       {
+        "id": "Kd",
+        "label": "Kd",
+        "min": 0.0,
+        "max": 1.0,
+        "step": 0.001,
+        "hard_min": 0.0,
+        "hard_max": 10.0
+       }
+      ],
+      "role": "tuning"
+     }
+    },
+    "crc": "3BB9",
+    "warnings": []
+   },
+   "profile": null,
+   "config": null,
+   "channels": {
+    "FLOW": {
+     "kind": "CH",
+     "label": "Sweep flow",
+     "unit": "LPM",
+     "min": 0.0,
+     "max": 20.0,
+     "role": "main",
+     "hint": "",
+     "topic": "Sweep flow",
+     "source": "D"
+    },
+    "FLOW_SP": {
+     "kind": "CH",
+     "label": "Sweep setpoint",
+     "unit": "LPM",
+     "min": 0.0,
+     "max": 20.0,
+     "role": "main",
+     "hint": "",
+     "topic": "Sweep flow",
+     "source": "D"
+    },
+    "PWM": {
+     "kind": "CH",
+     "label": "Blower PWM",
+     "unit": "",
+     "min": 0.0,
+     "max": 1000.0,
+     "role": "main",
+     "hint": "gauge",
+     "topic": "Sweep flow",
+     "source": "D"
+    },
+    "EGCO2": {
+     "kind": "CH",
+     "label": "EGCO2",
+     "unit": "mmHg",
+     "min": 0.0,
+     "max": 80.0,
+     "role": "main",
+     "hint": "",
+     "topic": "CO2",
+     "source": "D"
+    },
+    "CO2": {
+     "kind": "CH",
+     "label": "Exhaust CO2",
+     "unit": "vol%",
+     "min": 0.0,
+     "max": 10.0,
+     "role": "main",
+     "hint": "tile",
+     "topic": "CO2",
+     "source": "D"
+    },
+    "TEMP": {
+     "kind": "CH",
+     "label": "CO2 sensor temp",
+     "unit": "\u00b0C",
+     "min": 0.0,
+     "max": 60.0,
+     "role": "diag",
+     "hint": "",
+     "topic": "CO2",
+     "source": "D"
+    },
+    "FLOW_OUT": {
+     "kind": "CH",
+     "label": "Flow PID output",
+     "unit": "",
+     "min": 0.0,
+     "max": 1000.0,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOW_P": {
+     "kind": "CH",
+     "label": "Flow P",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOW_I": {
+     "kind": "CH",
+     "label": "Flow I",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOW_D": {
+     "kind": "CH",
+     "label": "Flow D",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOW_KP": {
+     "kind": "CH",
+     "label": "Flow Kp",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOW_KI": {
+     "kind": "CH",
+     "label": "Flow Ki",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOW_KD": {
+     "kind": "CH",
+     "label": "Flow Kd",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "SWEEP_OUT": {
+     "kind": "CH",
+     "label": "Sweep PID output",
+     "unit": "LPM",
+     "min": 0.7,
+     "max": 20.0,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEP_E": {
+     "kind": "CH",
+     "label": "Sweep error",
+     "unit": "mmHg",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEP_P": {
+     "kind": "CH",
+     "label": "Sweep P",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEP_I": {
+     "kind": "CH",
+     "label": "Sweep I",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEP_D": {
+     "kind": "CH",
+     "label": "Sweep D",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEPPID_Kp": {
+     "kind": "CH",
+     "label": "Sweep Kp",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEPPID_Ki": {
+     "kind": "CH",
+     "label": "Sweep Ki",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "SWEEPPID_Kd": {
+     "kind": "CH",
+     "label": "Sweep Kd",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Sweep PID",
+     "source": "D"
+    },
+    "TEGCO2": {
+     "kind": "SP",
+     "label": "tEGCO2",
+     "unit": "mmHg",
+     "min": 20.0,
+     "max": 60.0,
+     "step": 0.1,
+     "role": "main",
+     "hint": "",
+     "hard_min": 0.0,
+     "hard_max": 100.0,
+     "topic": "CO2",
+     "source": "D"
+    },
+    "MSWEEP": {
+     "kind": "SP",
+     "label": "Manual sweep",
+     "unit": "LPM",
+     "min": 0.7,
+     "max": 20.0,
+     "step": 0.1,
+     "role": "main",
+     "hint": "",
+     "topic": "Sweep flow",
+     "source": "D"
+    },
+    "exhaust_co2": {
+     "label": "Exhaust CO2",
+     "source": "compat"
+    },
+    "temperature": {
+     "label": "Temperature",
+     "source": "compat"
+    },
+    "egco2": {
+     "label": "EGCO2",
+     "source": "compat"
+    },
+    "sweep_p": {
+     "label": "sweep_P",
+     "source": "compat"
+    },
+    "sweep_i": {
+     "label": "sweep_I",
+     "source": "compat"
+    },
+    "sweep_d": {
+     "label": "sweep_D",
+     "source": "compat"
+    },
+    "sweep_e": {
+     "label": "sweep_E",
+     "source": "compat"
+    },
+    "pidsweep": {
+     "label": "pidSweep",
+     "source": "compat"
+    },
+    "target_egco2": {
+     "label": "Target EGCO2",
+     "source": "compat"
+    },
+    "flow_setpoint": {
+     "label": "Flow Setpoint",
+     "source": "compat"
+    },
+    "flow_p": {
+     "label": "flow_P",
+     "source": "compat"
+    },
+    "flow_i": {
+     "label": "flow_I",
+     "source": "compat"
+    },
+    "flow_d": {
+     "label": "flow_D",
+     "source": "compat"
+    },
+    "pidflow": {
+     "label": "pidFlow",
+     "source": "compat"
+    },
+    "HUMI": {
+     "kind": "CH",
+     "label": "CO2 sensor humidity",
+     "unit": "%",
+     "min": 0.0,
+     "max": 100.0,
+     "role": "diag",
+     "hint": "",
+     "topic": "CO2",
+     "source": "D"
+    },
+    "FLOW_E": {
+     "kind": "CH",
+     "label": "Flow error",
+     "unit": "LPM",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOWPID_Kp": {
+     "kind": "CH",
+     "label": "Flow Kp",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOWPID_Ki": {
+     "kind": "CH",
+     "label": "Flow Ki",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "FLOWPID_Kd": {
+     "kind": "CH",
+     "label": "Flow Kd",
+     "unit": "",
+     "min": null,
+     "max": null,
+     "role": "diag",
+     "hint": "",
+     "topic": "Flow PID",
+     "source": "D"
+    },
+    "flow_e": {
+     "label": "flow_E",
+     "source": "compat"
+    }
+   },
+   "controls": [
+    {
+     "id": "MSWEEP",
+     "kind": "SP",
+     "label": "Manual sweep",
+     "unit": "LPM",
+     "min": 0.7,
+     "max": 20.0,
+     "step": 0.1,
+     "role": "main",
+     "source": "descriptor",
+     "report": "MSWEEP",
+     "limits_confirmed": true
+    },
+    {
+     "id": "SWMODE",
+     "kind": "MODE",
+     "label": "Sweep mode",
+     "options": [
+      "auto",
+      "manual"
+     ],
+     "role": "main",
+     "source": "descriptor"
+    },
+    {
+     "id": "TEGCO2",
+     "kind": "SP",
+     "label": "tEGCO2",
+     "unit": "mmHg",
+     "min": 20.0,
+     "max": 60.0,
+     "step": 0.1,
+     "role": "main",
+     "source": "descriptor",
+     "report": "TEGCO2",
+     "limits_confirmed": true,
+     "hard_min": 0.0,
+     "hard_max": 100.0
+    },
+    {
+     "id": "SWEEPPID",
+     "kind": "ACTION",
+     "label": "Sweep PID",
+     "params": [
+      {
+       "id": "Kp",
+       "label": "Kp",
+       "min": 0.0,
+       "max": 10.0,
+       "step": 0.01,
+       "hard_min": 0.0,
+       "hard_max": 100.0
+      },
+      {
+       "id": "Ki",
+       "label": "Ki",
+       "min": 0.0,
+       "max": 0.001,
+       "step": 1e-06,
+       "hard_min": 0.0,
+       "hard_max": 0.1
+      },
+      {
+       "id": "Kd",
+       "label": "Kd",
+       "min": 0.0,
+       "max": 10.0,
+       "step": 0.01,
+       "hard_min": 0.0,
+       "hard_max": 100.0
+      }
+     ],
+     "role": "tuning",
+     "source": "descriptor",
+     "limits_confirmed": true
+    },
+    {
+     "id": "FLOWPID",
+     "kind": "ACTION",
+     "label": "Flow PID",
+     "params": [
+      {
+       "id": "Kp",
+       "label": "Kp",
+       "min": 0.0,
+       "max": 500.0,
+       "step": 0.1,
+       "hard_min": 0.0,
+       "hard_max": 2000.0
+      },
+      {
+       "id": "Ki",
+       "label": "Ki",
+       "min": 0.0,
+       "max": 1.0,
+       "step": 0.001,
+       "hard_min": 0.0,
+       "hard_max": 10.0
+      },
+      {
+       "id": "Kd",
+       "label": "Kd",
+       "min": 0.0,
+       "max": 1.0,
+       "step": 0.001,
+       "hard_min": 0.0,
+       "hard_max": 10.0
+      }
+     ],
+     "role": "tuning",
+     "source": "descriptor",
+     "limits_confirmed": true
+    }
+   ],
+   "started_at": 1796328302297
+  }
+ },
+ "layout_key": "desc:ECLS wearable:3BB9",
+ "layout": {
+  "v": 3,
+  "active": "main",
+  "workspaces": [
+   {
+    "id": "main",
+    "name": "Main",
+    "kind": "dash",
+    "items": {
+     "c1": {
+      "show": "control",
+      "control": "MSWEEP",
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 4
+     },
+     "c3": {
+      "show": "control",
+      "control": "TEGCO2",
+      "x": 0,
+      "y": 4,
+      "w": 4,
+      "h": 4
+     },
+     "t5": {
+      "show": "tile",
+      "lines": [
+       "CO2"
+      ],
+      "x": 4,
+      "y": 7,
+      "w": 2,
+      "h": 2
+     },
+     "p6": {
+      "show": "plot",
+      "lines": [
+       "FLOW",
+       "FLOW_SP"
+      ],
+      "title": "Sweep flow",
+      "x": 6,
+      "y": 7,
+      "w": 6,
+      "h": 7
+     },
+     "p7": {
+      "show": "tile",
+      "lines": [
+       "EGCO2"
+      ],
+      "target": "TEGCO2",
+      "title": "EGCO2",
+      "x": 4,
+      "y": 11,
+      "w": 2,
+      "h": 2
+     },
+     "p8": {
+      "show": "plot",
+      "lines": [
+       "egco2"
+      ],
+      "target": "target_egco2",
+      "x": 6,
+      "y": 20,
+      "w": 6,
+      "h": 7
+     },
+     "p10": {
+      "show": "plot",
+      "lines": [
+       "temperature"
+      ],
+      "x": 4,
+      "y": 0,
+      "w": 4,
+      "h": 7
+     },
+     "g11": {
+      "show": "plot",
+      "lines": [
+       "PWM"
+      ],
+      "x": 6,
+      "y": 14,
+      "w": 6,
+      "h": 6
+     },
+     "p38": {
+      "show": "tile",
+      "lines": [
+       "HUMI"
+      ],
+      "w": 2,
+      "h": 2,
+      "x": 4,
+      "y": 9
+     },
+     "c37": {
+      "show": "control",
+      "control": "FLOWPID",
+      "w": 3,
+      "h": 4,
+      "x": 0,
+      "y": 8
+     },
+     "c38": {
+      "show": "control",
+      "control": "SWEEPPID",
+      "w": 3,
+      "h": 4,
+      "x": 3,
+      "y": 13
+     }
+    }
+   },
+   {
+    "id": "diag",
+    "name": "Control",
+    "kind": "dash",
+    "items": {
+     "c1": {
+      "show": "control",
+      "control": "SWEEPPID",
+      "x": 0,
+      "y": 0,
+      "w": 6,
+      "h": 6
+     },
+     "t3": {
+      "show": "tile",
+      "lines": [
+       "TEMP"
+      ],
+      "x": 0,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t5": {
+      "show": "tile",
+      "lines": [
+       "FLOW_OUT"
+      ],
+      "x": 6,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t6": {
+      "show": "tile",
+      "lines": [
+       "FLOW_E"
+      ],
+      "x": 9,
+      "y": 6,
+      "w": 3,
+      "h": 3
+     },
+     "t7": {
+      "show": "tile",
+      "lines": [
+       "FLOWPID_Kp"
+      ],
+      "x": 0,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t8": {
+      "show": "tile",
+      "lines": [
+       "FLOWPID_Ki"
+      ],
+      "x": 3,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t9": {
+      "show": "tile",
+      "lines": [
+       "FLOWPID_Kd"
+      ],
+      "x": 6,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t10": {
+      "show": "tile",
+      "lines": [
+       "SWEEP_OUT"
+      ],
+      "x": 9,
+      "y": 9,
+      "w": 3,
+      "h": 3
+     },
+     "t11": {
+      "show": "tile",
+      "lines": [
+       "SWEEP_E"
+      ],
+      "x": 0,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t12": {
+      "show": "tile",
+      "lines": [
+       "SWEEPPID_Kp"
+      ],
+      "x": 3,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t13": {
+      "show": "tile",
+      "lines": [
+       "SWEEPPID_Ki"
+      ],
+      "x": 6,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t14": {
+      "show": "tile",
+      "lines": [
+       "SWEEPPID_Kd"
+      ],
+      "x": 9,
+      "y": 12,
+      "w": 3,
+      "h": 3
+     },
+     "t15": {
+      "show": "tile",
+      "lines": [
+       "FLOW_KP"
+      ],
+      "x": 0,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t16": {
+      "show": "tile",
+      "lines": [
+       "FLOW_KI"
+      ],
+      "x": 3,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t17": {
+      "show": "tile",
+      "lines": [
+       "FLOW_KD"
+      ],
+      "x": 6,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t18": {
+      "show": "tile",
+      "lines": [
+       "sweep_p"
+      ],
+      "x": 9,
+      "y": 15,
+      "w": 3,
+      "h": 3
+     },
+     "t19": {
+      "show": "tile",
+      "lines": [
+       "sweep_i"
+      ],
+      "x": 0,
+      "y": 18,
+      "w": 3,
+      "h": 3
+     },
+     "t20": {
+      "show": "tile",
+      "lines": [
+       "sweep_d"
+      ],
+      "x": 3,
+      "y": 18,
+      "w": 3,
+      "h": 3
+     },
+     "t21": {
+      "show": "tile",
+      "lines": [
+       "sweep_e"
+      ],
+      "x": 6,
+      "y": 18,
+      "w": 3,
+      "h": 3
+     },
+     "t22": {
+      "show": "tile",
+      "lines": [
+       "pidsweep"
+      ],
+      "x": 9,
+      "y": 18,
+      "w": 3,
+      "h": 3
+     },
+     "t23": {
+      "show": "tile",
+      "lines": [
+       "flow_p"
+      ],
+      "target": "flow_setpoint",
+      "x": 0,
+      "y": 21,
+      "w": 3,
+      "h": 3
+     },
+     "t24": {
+      "show": "tile",
+      "lines": [
+       "flow_i"
+      ],
+      "x": 3,
+      "y": 21,
+      "w": 3,
+      "h": 3
+     },
+     "t25": {
+      "show": "tile",
+      "lines": [
+       "flow_d"
+      ],
+      "x": 6,
+      "y": 21,
+      "w": 3,
+      "h": 3
+     },
+     "t26": {
+      "show": "tile",
+      "lines": [
+       "pidflow"
+      ],
+      "x": 9,
+      "y": 21,
+      "w": 3,
+      "h": 3
+     },
+     "t27": {
+      "show": "tile",
+      "lines": [
+       "flow_e"
+      ],
+      "x": 0,
+      "y": 24,
+      "w": 12,
+      "h": 3
+     },
+     "p28": {
+      "show": "plot",
+      "lines": [
+       "FLOW_P",
+       "FLOW_I",
+       "FLOW_D"
+      ],
+      "title": "Flow PID terms",
+      "x": 0,
+      "y": 27,
+      "w": 6,
+      "h": 6
+     },
+     "p29": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_P",
+       "SWEEP_I",
+       "SWEEP_D"
+      ],
+      "title": "Sweep PID terms",
+      "x": 6,
+      "y": 27,
+      "w": 6,
+      "h": 6
+     }
+    }
+   }
+  ]
+ },
+ "files": {
+  "samples": "samples.csv",
+  "wide": "samples_wide.csv",
+  "events": "events.csv",
+  "terminal": "terminal.csv"
+ }
+}

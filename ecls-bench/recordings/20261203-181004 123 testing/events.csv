@@ -1,0 +1,6 @@
+time,t_ms,t_s,link,type,text,data
+2026-12-03T18:10:05.301,1796339405301,0.537,serial:COM9,alarm,ALARM NO_FLOW: Blower at 100% but sweep flow only 0.00 LPM,
+2026-12-03T18:10:15.403,1796339415403,10.639,serial:COM9,alarm,ALARM NO_FLOW: Blower at 100% but sweep flow only 0.00 LPM,
+2026-12-03T18:10:25.503,1796339425503,20.739,serial:COM9,alarm,ALARM NO_FLOW: Blower at 100% but sweep flow only 0.00 LPM,
+2026-12-03T18:10:04.764,1796339404764,0.0,,note,bad bad bad,
+2026-12-03T18:10:35.607,1796339435607,30.843,serial:COM9,alarm,ALARM NO_FLOW: Blower at 100% but sweep flow only 0.00 LPM,

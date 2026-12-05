@@ -1,0 +1,267 @@
+{
+ "key": "desc:ECLS wearable:3BB9",
+ "layout": {
+  "v": 3,
+  "active": "ws18",
+  "workspaces": [
+   {
+    "id": "main",
+    "name": "WSR#1 In-Vitro LabView",
+    "kind": "dash",
+    "items": {
+     "c3": {
+      "show": "control",
+      "control": "TEGCO2",
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 3
+     },
+     "p6": {
+      "show": "plot",
+      "lines": [
+       "FLOW",
+       "FLOW_SP"
+      ],
+      "title": "Sweep flow",
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 7
+     },
+     "p10": {
+      "show": "tile",
+      "lines": [
+       "temperature"
+      ],
+      "x": 4,
+      "y": 0,
+      "w": 2,
+      "h": 2
+     },
+     "g11": {
+      "show": "plot",
+      "lines": [
+       "PWM"
+      ],
+      "x": 6,
+      "y": 7,
+      "w": 6,
+      "h": 6
+     },
+     "p38": {
+      "show": "tile",
+      "lines": [
+       "HUMI"
+      ],
+      "w": 2,
+      "h": 2,
+      "x": 4,
+      "y": 2
+     },
+     "c37": {
+      "show": "control",
+      "control": "FLOWPID",
+      "w": 3,
+      "h": 4,
+      "x": 0,
+      "y": 6
+     },
+     "c38": {
+      "show": "control",
+      "control": "SWEEPPID",
+      "w": 3,
+      "h": 4,
+      "x": 3,
+      "y": 6
+     },
+     "p40": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_I"
+      ],
+      "w": 6,
+      "h": 3,
+      "x": 0,
+      "y": 13
+     },
+     "p41": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_P"
+      ],
+      "w": 6,
+      "h": 3,
+      "x": 0,
+      "y": 10
+     },
+     "p42": {
+      "show": "plot",
+      "lines": [
+       "SWEEP_D"
+      ],
+      "w": 6,
+      "h": 3,
+      "x": 0,
+      "y": 16
+     },
+     "p20": {
+      "show": "plot",
+      "lines": [
+       "EGCO2"
+      ],
+      "w": 6,
+      "h": 6,
+      "x": 6,
+      "y": 13,
+      "target": "TEGCO2"
+     },
+     "c27": {
+      "show": "control",
+      "control": "MSWEEP",
+      "w": 4,
+      "h": 3,
+      "x": 0,
+      "y": 3
+     },
+     "p28": {
+      "show": "tile",
+      "lines": [
+       "CO2"
+      ],
+      "w": 2,
+      "h": 2,
+      "x": 4,
+      "y": 4
+     }
+    }
+   },
+   {
+    "id": "diag",
+    "name": "Control",
+    "kind": "dash",
+    "items": {
+     "c15": {
+      "show": "control",
+      "control": "MSWEEP",
+      "w": 6,
+      "h": 3,
+      "x": 0,
+      "y": 0
+     },
+     "c16": {
+      "show": "control",
+      "control": "TEGCO2",
+      "w": 6,
+      "h": 3,
+      "x": 0,
+      "y": 3
+     },
+     "c17": {
+      "show": "control",
+      "control": "SWMODE",
+      "w": 3,
+      "h": 3,
+      "x": 0,
+      "y": 6
+     }
+    }
+   },
+   {
+    "id": "ws18",
+    "name": "Clinical View",
+    "kind": "dash",
+    "items": {
+     "p19": {
+      "show": "plot",
+      "lines": [
+       "EGCO2"
+      ],
+      "w": 9,
+      "h": 10,
+      "x": 0,
+      "y": 0,
+      "target": "TEGCO2"
+     },
+     "p21": {
+      "show": "plot",
+      "lines": [
+       "FLOW_SP",
+       "FLOW"
+      ],
+      "w": 9,
+      "h": 10,
+      "x": 0,
+      "y": 10
+     },
+     "p22": {
+      "show": "tile",
+      "lines": [
+       "FLOW"
+      ],
+      "w": 3,
+      "h": 4,
+      "x": 9,
+      "y": 8,
+      "colors": {
+       "FLOW": "#008300"
+      }
+     },
+     "p23": {
+      "show": "tile",
+      "lines": [
+       "CO2"
+      ],
+      "w": 3,
+      "h": 4,
+      "x": 9,
+      "y": 0,
+      "colors": {
+       "CO2": "#c98500"
+      }
+     },
+     "p24": {
+      "show": "tile",
+      "lines": [
+       "target_egco2"
+      ],
+      "w": 3,
+      "h": 4,
+      "x": 9,
+      "y": 4
+     },
+     "p25": {
+      "show": "tile",
+      "lines": [
+       "FLOW_SP"
+      ],
+      "w": 3,
+      "h": 4,
+      "x": 9,
+      "y": 12
+     },
+     "p26": {
+      "show": "tile",
+      "lines": [
+       "TEMP"
+      ],
+      "w": 2,
+      "h": 3,
+      "x": 0,
+      "y": 20
+     },
+     "p27": {
+      "show": "tile",
+      "lines": [
+       "HUMI"
+      ],
+      "w": 2,
+      "h": 3,
+      "x": 2,
+      "y": 20
+     }
+    }
+   }
+  ]
+ }
+}
