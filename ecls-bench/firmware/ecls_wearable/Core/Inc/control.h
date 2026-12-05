@@ -56,8 +56,8 @@ typedef enum
 } Sweep_ModeTypeDef;
 
 /* Sweep loop (outer): EGCO2 -> sweep-flow setpoint */
-#define SWEEP_KP_DEFAULT   0.1f
-#define SWEEP_KI_DEFAULT   0.000002f
+#define SWEEP_KP_DEFAULT   0.06f
+#define SWEEP_KI_DEFAULT   0.000001f
 #define SWEEP_KD_DEFAULT   0.0f
 #define SWEEP_OUT_MIN      0.7f
 #define SWEEP_OUT_MAX      20.0f
